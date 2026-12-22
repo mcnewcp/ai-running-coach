@@ -1,5 +1,8 @@
 // The `npm run import` command, run as a process of its own over the
-// synthetic archive, into this file's stores.
+// synthetic archive, into this file's stores or a test's own. What's in them is
+// checked through the tools, on a server started over them. What isn't, because
+// no tool shows it, is a named exception to the one seam (README, Testing):
+// whether anything on disk changed, and a trigger that makes the database fail.
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -20,7 +23,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { FIXTURE_FOLDER } from "./archive-fixture";
-import { callTool, connect, storage } from "./mcp";
+import { callTool, connect, storage, withServerOn } from "./mcp";
 import { temporaryFolder } from "./temporary-folder";
 
 type Outcome = { code: number | null; output: string; error: string };
@@ -302,38 +305,48 @@ describe("the import command", () => {
   });
 
   it("says how many records it will replace, when the database has others than the archive", async () => {
-    const { run, database } = scratch();
+    const { run, ...at } = scratch();
+    const shoes = () =>
+      withServerOn(at, async (client) => {
+        const { shoes } = await callTool(client, "list_shoes", { includeRetired: true });
+        return (shoes as { id: string }[]).map(({ id }) => id);
+      });
     run("--yes");
-    const db = new DatabaseSync(database);
-    db.exec("INSERT INTO shoes (id, status, warn_at_miles) VALUES ('racer-red', 'active', 300)");
-    const shoes = () => db.prepare("SELECT id FROM shoes ORDER BY id").all().map(({ id }) => id);
-    expect(shoes()).toContain("racer-red");
-    const before = shoes().length;
+    const imported = await shoes();
+    await withServerOn(at, (client) => callTool(client, "add_shoe", { id: "racer-red" }));
+    expect(await shoes()).toEqual([...imported, "racer-red"].sort());
+
     const { output } = run();
-    expect(output).toMatch(new RegExp(`shoes +${before} -> ${before - 1}\\n`));
+    expect(output).toMatch(new RegExp(`shoes +${imported.length + 1} -> ${imported.length}\\n`));
     run("--yes");
-    expect(shoes()).not.toContain("racer-red");
-    expect(shoes()).toHaveLength(before - 1);
-    db.close();
+    expect(await shoes()).toEqual(imported);
   });
 
-  it("leaves the whole old record, and the vault, if the database can't be rebuilt", () => {
-    const { run, archive, stores, database } = scratch();
+  it("leaves the whole old record, and the vault, if the database can't be rebuilt", async () => {
+    const { run, archive, stores, ...at } = scratch();
     run("--yes");
-    const db = new DatabaseSync(database);
+    const db = new DatabaseSync(at.database);
     // Fails near the end, after most of the new record is in.
     db.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON race_results BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END");
-    db.exec("DELETE FROM check_ins");
-    const record = () => ["runs", "check_ins", "race_results", "programs"].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
-    const before = record();
+    db.close();
+    /** What the record holds, table by table, as the tools show it. */
+    const record = () =>
+      withServerOn(at, (client) =>
+        Promise.all(["runs", "check_ins", "race_results", "programs"].map((table) => callTool(client, "query", { sql: `SELECT * FROM ${table}` }))),
+      );
+    // One record less than the archive has, so there's something to rebuild.
+    await withServerOn(at, async (client) => {
+      const { rows } = await callTool(client, "query", { sql: "SELECT MIN(date) FROM check_ins" });
+      await callTool(client, "delete_check_in", { date: (rows as string[][])[0]![0] });
+    });
+    const before = await record();
     const vault = onDisk(join(stores, "vault"));
     writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
     const { code, error } = run("--yes");
     expect(code).toBe(1);
     expect(error).toMatch(/synthetic failure/);
-    expect(record()).toEqual(before);
     expect(onDisk(join(stores, "vault"))).toEqual(vault);
-    db.close();
+    expect(await record()).toEqual(before);
   });
 
   it.each<[string, (at: { archive: string; documents: string }) => void, RegExp[]]>([

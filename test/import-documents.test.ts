@@ -7,7 +7,9 @@ import { callTool, connect, obsidian, resetDatabase, resetDocuments, stores } fr
 // The import rebuilds the runner's vault from the same checkout of the private
 // archive as the database. These tests import the synthetic archive
 // (test/fixtures/archive) into both stores, then check the vault through the
-// MCP tools.
+// MCP tools. The ones about an edit in the middle of an import call its two
+// steps, planDocuments and applyDocuments, to edit in between: a named
+// exception to the one seam (README, Testing).
 
 beforeEach(async () => {
   await resetDatabase();
@@ -268,7 +270,8 @@ describe("the document import", () => {
     await rebuildStructuredRecord(stores.db, fixture);
     const plan = await planDocuments(stores.db, stores.documents, fixture);
     edit();
-    const vault = async () => stores.documents.list("");
+    const client = await connect();
+    const vault = () => callTool(client, "list_documents");
     const before = await vault();
     await expect(applyDocuments(stores.documents, plan)).rejects.toThrow(/changed while the import was running/);
     expect(await vault()).toEqual(before);
