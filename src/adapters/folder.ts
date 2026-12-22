@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, fsyncSync, linkSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, lstatSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getSystemErrorMessage } from "node:util";
 import { isSameName } from "../core/document-names";
-import type { DocumentStore, StoredDocument, StoreWriteResult } from "../core/stores";
+import type { DocumentReader, DocumentStore, StoredDocument, StoreWriteResult } from "../core/stores";
 import { codeOf, MAX_BYTES, NotADocument, OpenFolder, textOf } from "./open-folder";
 
 /**
@@ -13,6 +13,70 @@ import { codeOf, MAX_BYTES, NotADocument, OpenFolder, textOf } from "./open-fold
 const STAGING = ".coach-staging";
 /** The name of a staged file. Only files named like this are cleaned up. */
 const STAGED = /^[0-9a-f-]{36}\.staged$/;
+
+/**
+ * Looks at the documents folder as the store below does, without opening it
+ * for writing: nothing on disk changes, not even what a crash left staged. A
+ * folder that isn't there yet has no documents.
+ */
+export function folderDocumentReader(folder: string): DocumentReader {
+  const walk = walking(folder);
+  if (lstatSync(walk.root, { throwIfNoEntry: false })) return readerOf(walk);
+  return {
+    list: async () => [],
+    read: async () => null,
+    check: async (path, content) => void bytesOf(path, content),
+  };
+}
+
+function readerOf({ inFolder, read, refuseSameName }: ReturnType<typeof walking>): DocumentReader {
+  return {
+    async list(prefix) {
+      const documents: { path: string; version: string }[] = [];
+      const visit = (folder: OpenFolder) => {
+        for (const entry of folder.entries()) {
+          if (entry.name.startsWith(".")) continue;
+          const path = folder.path(entry.name);
+          if (entry.isDirectory() && `${path}/`.startsWith(prefix)) {
+            // It may have gone, or become something else, since the folder was read.
+            const inside = unlessNotADocument(() => folder.enter(entry.name));
+            if (inside === null) continue;
+            try {
+              visit(inside);
+            } finally {
+              inside.close();
+            }
+          } else if (entry.isFile() && path.endsWith(".md") && path.startsWith(prefix)) {
+            const bytes = unlessNotADocument(() => folder.read(entry.name));
+            if (bytes !== null) documents.push({ path, version: versionOf(bytes) });
+          }
+        }
+      };
+      explained(() => inFolder(prefix.split("/").slice(0, -1), (start) => start && visit(start)));
+      return documents.sort((a, b) => (a.path < b.path ? -1 : 1));
+    },
+    async read(path) {
+      return explained(() => stored(read(locate(path))));
+    },
+    async check(path, content, leaving) {
+      bytesOf(path, content);
+      const location = locate(path);
+      explained(() => {
+        if (read(location) !== null) return;
+        refuseSameName(location, leaving);
+        const { folders, name } = location;
+        [...folders, name].forEach((segment, depth) =>
+          inFolder(folders.slice(0, depth), (folder) => {
+            const there = folder?.stats(segment);
+            if (!there || leaving.has(folder!.path(segment))) return;
+            if (depth === folders.length) throw new NotADocument(path, "it's a folder");
+            if (!there.isDirectory()) throw new NotADocument(folder!.path(segment), "it's a file, not a folder");
+          }),
+        );
+      });
+    },
+  };
+}
 
 /**
  * The core's document store on a folder of files, which must exist and not be
@@ -38,42 +102,8 @@ const STAGED = /^[0-9a-f-]{36}\.staged$/;
  * put in place.
  */
 export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: () => void } = {}): DocumentStore {
-  // Resolved, because a `/` at the end would follow a symlink.
-  const root = resolve(folder);
-
-  /**
-   * Calls `use` with the folder at `folders`, or null if there's none. Opened
-   * afresh each time, so that it's the folder that is there now.
-   */
-  function inFolder<T>(folders: string[], use: (folder: OpenFolder | null) => T): T {
-    return within(folders, (folder, name) => folder.enter(name), use);
-  }
-
-  /** Calls `use` with the folder at `folders`, creating what isn't there. */
-  function inNewFolder<T>(folders: string[], use: (folder: OpenFolder) => T): T {
-    return within(folders, (folder, name) => folder.enterOrCreate(name), (folder) => use(folder!));
-  }
-
-  function within<T>(
-    folders: string[],
-    enter: (folder: OpenFolder, name: string) => OpenFolder | null,
-    use: (folder: OpenFolder | null) => T,
-  ): T {
-    let current = OpenFolder.documents(root);
-    try {
-      for (const name of folders) {
-        const next = enter(current, name);
-        if (next === null) return use(null);
-        current.close();
-        current = next;
-      }
-      return use(current);
-    } finally {
-      current.close();
-    }
-  }
-
-  const read = ({ folders, name }: Location) => inFolder(folders, (folder) => folder?.read(name) ?? null);
+  const walk = walking(folder);
+  const { root, inFolder, inNewFolder, read, refuseSameName } = walk;
 
   /**
    * Stages `bytes`, flushed to disk, and calls `place` to put the file at
@@ -96,22 +126,6 @@ export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: (
         unlinkIfThere(staged);
       }
     });
-  }
-
-  /**
-   * Fails if a new document at `path` would differ only by case from what's
-   * there: from the document, or from a folder on the way to it, which other
-   * devices would merge with the new one.
-   */
-  function refuseSameName({ path, folders, name }: Location): void {
-    [...folders, name].forEach((segment, depth) =>
-      inFolder(folders.slice(0, depth), (folder) => {
-        const other = folder?.entries().find((entry) => entry.name !== segment && isSameName(entry.name, segment));
-        if (!other) return;
-        const problem = `"${folder!.path(other.name)}" is there, and the runner's other devices can't tell the two names apart`;
-        throw new NotADocument(path, problem);
-      }),
-    );
   }
 
   function create(location: Location, bytes: Buffer): StoreWriteResult {
@@ -164,33 +178,7 @@ export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: (
 
   // Nothing below awaits partway, so no other tool call runs in the middle of one.
   return {
-    async list(prefix) {
-      const documents: { path: string; version: string }[] = [];
-      const visit = (folder: OpenFolder) => {
-        for (const entry of folder.entries()) {
-          if (entry.name.startsWith(".")) continue;
-          const path = folder.path(entry.name);
-          if (entry.isDirectory() && `${path}/`.startsWith(prefix)) {
-            // It may have gone, or become something else, since the folder was read.
-            const inside = unlessNotADocument(() => folder.enter(entry.name));
-            if (inside === null) continue;
-            try {
-              visit(inside);
-            } finally {
-              inside.close();
-            }
-          } else if (entry.isFile() && path.endsWith(".md") && path.startsWith(prefix)) {
-            const bytes = unlessNotADocument(() => folder.read(entry.name));
-            if (bytes !== null) documents.push({ path, version: versionOf(bytes) });
-          }
-        }
-      };
-      explained(() => inFolder(prefix.split("/").slice(0, -1), (start) => start && visit(start)));
-      return documents.sort((a, b) => (a.path < b.path ? -1 : 1));
-    },
-    async read(path) {
-      return explained(() => stored(read(locate(path))));
-    },
+    ...readerOf(walk),
     async write(path, content, condition) {
       const bytes = bytesOf(path, content);
       return explained(() =>
@@ -213,6 +201,67 @@ export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: (
       }
     },
   };
+}
+
+/** How to get to what's in the documents folder `documents`, one folder at a time. */
+function walking(documents: string) {
+  // Resolved, because a `/` at the end would follow a symlink.
+  const root = resolve(documents);
+
+  /**
+   * Calls `use` with the folder at `folders`, or null if there's none. Opened
+   * afresh each time, so that it's the folder that is there now.
+   */
+  function inFolder<T>(folders: string[], use: (folder: OpenFolder | null) => T): T {
+    return within(folders, (folder, name) => folder.enter(name), use);
+  }
+
+  /** Calls `use` with the folder at `folders`, creating what isn't there. */
+  function inNewFolder<T>(folders: string[], use: (folder: OpenFolder) => T): T {
+    return within(folders, (folder, name) => folder.enterOrCreate(name), (folder) => use(folder!));
+  }
+
+  function within<T>(
+    folders: string[],
+    enter: (folder: OpenFolder, name: string) => OpenFolder | null,
+    use: (folder: OpenFolder | null) => T,
+  ): T {
+    let current = OpenFolder.documents(root);
+    try {
+      for (const name of folders) {
+        const next = enter(current, name);
+        if (next === null) return use(null);
+        current.close();
+        current = next;
+      }
+      return use(current);
+    } finally {
+      current.close();
+    }
+  }
+
+  const read = ({ folders, name }: Location) => inFolder(folders, (folder) => folder?.read(name) ?? null);
+
+  /**
+   * Fails if a new document at `path` would differ only by case from what's
+   * there: from the document, or from a folder on the way to it, which other
+   * devices would merge with the new one. What's at the paths `leaving` won't
+   * be there by then.
+   */
+  function refuseSameName({ path, folders, name }: Location, leaving: ReadonlySet<string> = new Set()): void {
+    [...folders, name].forEach((segment, depth) =>
+      inFolder(folders.slice(0, depth), (folder) => {
+        const other = folder
+          ?.entries()
+          .find((entry) => entry.name !== segment && isSameName(entry.name, segment) && !leaving.has(folder.path(entry.name)));
+        if (!other) return;
+        const problem = `"${folder!.path(other.name)}" is there, and the runner's other devices can't tell the two names apart`;
+        throw new NotADocument(path, problem);
+      }),
+    );
+  }
+
+  return { root, inFolder, inNewFolder, read, refuseSameName };
 }
 
 /** A path, and the folders and the name it's made of. */
