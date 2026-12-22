@@ -1,3 +1,4 @@
+import { newNameProblem } from "./document-names";
 import { DomainError } from "./errors";
 import type { DocumentStore, WriteCondition } from "./stores";
 
@@ -34,12 +35,23 @@ export type WriteResult =
  * Obsidian's own `.obsidian/` settings out of reach), and ending in `.md`.
  */
 export function checkPath(path: string): void {
-  const problem = pathProblem(path);
-  if (problem !== undefined) {
-    throw new DomainError(
-      `"${path}" is not a valid document path: ${problem}. Example: "Programs/2026-01-base/Plans/week-01.md".`,
-    );
-  }
+  refusePath(path, pathProblem(path));
+}
+
+/**
+ * Fails unless a new document can be at `path`: a document's path whose names
+ * work on every device the vault syncs to and in Obsidian's links. Whether one
+ * that differs only by case is there already is for the store to check.
+ */
+export function checkNewPath(path: string): void {
+  refusePath(path, pathProblem(path) ?? newNameProblem(path.split("/")));
+}
+
+function refusePath(path: string, problem: string | undefined): void {
+  if (problem === undefined) return;
+  throw new DomainError(
+    `"${path}" is not a valid document path: ${problem}. Example: "Programs/2026-01-base/Plans/week-01.md".`,
+  );
 }
 
 /** Why `path` isn't a document path, or undefined if it is one. */
@@ -126,8 +138,9 @@ export async function writeDocument(
   request: { path: string; content: string; condition: WriteCondition },
 ): Promise<WriteResult> {
   const { path, condition } = request;
-  checkPath(path);
   const createOnly = "createOnly" in condition;
+  if (createOnly) checkNewPath(path);
+  else checkPath(path);
   if (!createOnly && !/^[0-9A-Za-z-]+$/.test(condition.expectedVersion)) {
     throw new DomainError(
       `"${condition.expectedVersion}" is not a document version. Use the version returned when you read the document.`,

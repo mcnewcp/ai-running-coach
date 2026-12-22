@@ -60,9 +60,9 @@ To connect Claude Code on the same machine, run `claude mcp add --transport http
 The core and the import depend on two interfaces of their own, in [`src/core/stores.ts`](src/core/stores.ts), and never on what runs them. `Stores` is the pair, `{ db, documents }`.
 
 - **`Database`** holds the structured Athlete Record. It prepares SQL statements, runs a batch of them in one transaction, runs a checked `SELECT` for the `query` tool, and lists the record's tables. The core writes SQLite's SQL, so an adapter needs a SQLite database.
-- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. The store checks the condition and writes in one atomic step, and if it doesn't hold, returns a conflict with the current document. A version comes from the content, so equal content has an equal version.
+- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. If it doesn't hold, the store writes nothing and returns a conflict with the current document. A version comes from the content, so equal content has an equal version.
 
-[`src/adapters/sqlite.ts`](src/adapters/sqlite.ts) implements the first on Node's built-in SQLite, and applies the migrations when it opens the file. It records which ones the database has had in a table of its own, `schema_migrations`. [`src/adapters/folder.ts`](src/adapters/folder.ts) implements the second on a folder. To run on something else, write two adapters and an entry point that passes them to `serve`. The core, the tools and the import stay as they are.
+[`src/adapters/sqlite.ts`](src/adapters/sqlite.ts) implements the first on Node's built-in SQLite, and applies the migrations when it opens the file. It records which ones the database has had in a table of its own, `schema_migrations`. [`src/adapters/folder.ts`](src/adapters/folder.ts) implements the second on a folder that others change too (see [Sharing the vault](#sharing-the-vault)). It needs Linux, with `/proc` mounted, and a filesystem with hard links. To run on something else, write two adapters and an entry point that passes them to `serve`. The core, the tools and the import stay as they are.
 
 ### Time
 
@@ -140,7 +140,26 @@ timezone: America/Chicago
 
 The tools are `list_documents(prefix)`, `read_document(path)` and `write_document(path, content, …)`. A document path is relative, `/`-separated and ends in `.md`. Paths that would leave the vault (`..`), absolute paths, and hidden folders or files (anything starting with `.`, like Obsidian's `.obsidian/` settings) are rejected, and `list_documents` leaves out anything that isn't a document.
 
-Writes never silently overwrite the runner's edits. `read_document` returns a version, made from the file's content (the start of its SHA-256), and `write_document` either updates with `expected_version`, the version it read, or creates with `create_only: true`. The document store checks that condition as it writes. If it fails (the document changed or was deleted since, or already exists when creating), nothing is written and the result is a `conflict` with the current content and version, so the coach can merge and retry.
+Writes never silently overwrite the runner's edits. `read_document` returns a version, made from the file's content (the start of its SHA-256), and `write_document` either updates with `expected_version`, the version it read, or creates with `create_only: true`. If that condition fails (the document changed or was deleted since, or already exists when creating), nothing is written and the result is a `conflict` with the current content and version, so the coach can merge and retry.
+
+### Sharing the vault
+
+A sync client watches the documents folder and the runner edits it from their devices, at any time. So the document store ([`src/adapters/folder.ts`](src/adapters/folder.ts)) follows these rules:
+
+- **Creating never overwrites.** If a file appears at the path at the last moment, it's a conflict and the file stays.
+- **An update replaces the whole file at once**, after reading it again straight before. If it changed, it's a conflict. Writing the content that's already there touches nothing, so there's nothing to sync.
+- **A write is staged first**, in the hidden folder `.coach-staging/` inside the documents folder, and flushed to disk before it's put in place. A crash can leave a file there. It's never listed, and the next start removes it.
+- **Symlinks are never followed.** A path that is one or goes through one is refused, and the server won't start if the documents folder itself is one, or is missing.
+- **Only regular UTF-8 `.md` files of up to 1 MiB are documents.** Anything else is left out of listings and left alone, and reading or writing it is an error that says why.
+- **A new document's name has to work on every device.** It can't have `< > : " \ | ? * # ^ [ ]` or `%%` in it, start with a space, end with a space or a dot, be a name Windows keeps for devices (like `aux`) or be over 255 bytes. Neither can a folder's. It also can't differ only by case from a file or folder that's there: a phone would merge the two. These rules are only for creating: a document the runner named otherwise is read and updated as usual.
+- **What the server creates is private to its user**: files are `0600` and folders `0700`, the database included. An updated document becomes `0600` too.
+- **No tool deletes or renames a document.** Only the import deletes.
+
+**Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost. Only a comparison happens in between. Creating has no such gap.
+
+Obsidian Sync's documentation says it skips hidden files and folders, so staged files shouldn't be uploaded.
+
+Don't open the same documents folder from two processes at once, such as the import while the server runs. Opening it clears staged files, so a write the other had staged would fail (without losing anything).
 
 ### Importing the archive
 
@@ -238,10 +257,12 @@ Each test file gets its own server, database (with every migration applied) and 
 - `connect()` returns a connected client, `callTool` returns a tool's structured output, and `callToolExpectingError` returns a tool's error message.
 - Tests in one file share storage, so `resetDatabase()` and `resetDocuments()` (in `beforeEach`) empty the stores for tests that need a blank Athlete Record.
 - `obsidian` stands in for the runner editing the vault in Obsidian: it saves, reads and deletes files directly, not through the tools.
+- `duringNextWrite(change)` runs `change` in the middle of the next document write, once it's staged and before it's put in place. `serveFolder(folder)` starts another server on a folder, as after a restart.
 - `stores` is the pair of stores the tools use, for running the import into them. `storage` is where they are on disk, and `url` is the server's endpoint.
 
 A few tests go beyond the seam:
 
+- [`test/shared-vault.test.ts`](test/shared-vault.test.ts) calls the tools while it changes the documents folder underneath them, as the runner and the sync client do, and checks what a write left on disk.
 - The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`. [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself.
 - [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, and that it keeps its stores across a restart. It also checks which HTTP requests the server refuses.
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query`, that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.

@@ -1,7 +1,7 @@
 // The `npm run import` command, run as a process of its own over the
 // synthetic archive, into this file's stores.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -57,6 +57,9 @@ describe("the import command", () => {
     const { code, output } = runImport(archive, "--extraction", extraction, "--database", database, "--documents", documents);
     expect(output).not.toMatch(/DIFF/);
     expect(code).toBe(0);
+    // Private to the user who ran it: the stores hold the whole Athlete Record.
+    const created = readdirSync(join(folder, "stores"), { recursive: true, encoding: "utf8" });
+    for (const name of created) expect([name, statSync(join(folder, "stores", name)).mode & 0o077]).toEqual([name, 0]);
     expect(readFileSync(join(documents, "Runner Profile.md"), "utf8")).toMatch(/^---\ntimezone: Europe\/London\n---\n/);
   });
 

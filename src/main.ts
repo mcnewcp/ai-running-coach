@@ -4,6 +4,9 @@ import { openDatabase } from "./adapters/sqlite";
 import { readConfig } from "./config";
 import { serve } from "./server";
 
+// Whatever the server creates, the database included, only its own user can open.
+process.umask(0o077);
+
 try {
   const config = readConfig(process.env);
   // Before the database, which would be created even if the folder is missing.

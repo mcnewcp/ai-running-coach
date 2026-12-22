@@ -79,22 +79,28 @@ export type StoreWriteResult =
  * A version identifies a file's content: it changes when the content does, and
  * equal content has an equal version. It's made of letters, digits and `-`.
  *
- * The core checks every path before it gets here (`checkPath`), so a store
- * only needs the rules of its own storage.
+ * The core checks every path before it gets here (`checkPath`, and
+ * `checkNewPath` to create), so a store only needs the rules of its own
+ * storage. It fails with a `DomainError` that says why when there's something
+ * at a path that it won't use as a document, like a symlink or a file that's too large.
  */
 export interface DocumentStore {
   /**
    * Every file whose path starts with `prefix` (which can end partway through
    * a name), sorted by path. It may include files that aren't documents, like
-   * Obsidian's settings: the core leaves them out.
+   * Obsidian's settings: the core leaves them out. A file the store wouldn't
+   * read isn't listed.
    */
   list(prefix: string): Promise<{ path: string; version: string }[]>;
   /** The file at `path`, or null if there isn't one. */
   read(path: string): Promise<StoredDocument | null>;
   /**
    * Writes the file at `path` if `condition` holds, else writes nothing and
-   * returns the conflict. The check and the write are one atomic step, so an
-   * edit the runner makes in between is never lost.
+   * returns the conflict. A create can never overwrite anything, and an update
+   * checks the condition as late as its storage allows. A reader sees the old
+   * file or the new one, never part of one, and writing the content that's
+   * already there changes nothing. Creating fails if the path differs only by
+   * case from one that's there (`isSameName`).
    */
   write(path: string, content: string, condition: WriteCondition): Promise<StoreWriteResult>;
   /** Deletes the files at `paths`, however many. A path with no file is fine. */
