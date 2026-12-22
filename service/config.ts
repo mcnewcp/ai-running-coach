@@ -27,8 +27,8 @@ export type ServiceConfig = {
   documents: string;
   host: string;
   port: number;
-  /** Who gets through to the server besides this machine. */
-  clients: string[];
+  /** The addresses that get through to the server besides loopback: COACH_CLIENTS, and the server's own. */
+  allowed: string[];
   /** The unit that syncs the vault, if there is one. */
   syncService: string | undefined;
 };
@@ -96,7 +96,7 @@ export function checkedPath(name: string, value: string): string {
 }
 
 /** Where the server listens and for whom. There's no sign-in, so never for everyone. */
-function listening(settings: NodeJS.Dict<string>): Address & { clients: string[] } {
+function listening(settings: NodeJS.Dict<string>): Address & { allowed: string[] } {
   let address: Address;
   try {
     address = readAddress(settings);
@@ -106,6 +106,10 @@ function listening(settings: NodeJS.Dict<string>): Address & { clients: string[]
   const { host, port } = address;
   if (port === 0) throw new Problem("COACH_PORT can't be 0: that's a different port at every start.");
   if (host !== "localhost" && !isIP(host)) throw new Problem(`COACH_HOST must be an IP address or localhost, not "${host}".`);
+  const refuseZone = (name: string, address: string) => {
+    if (address.includes("%")) throw new Problem(`${name} can't have a % in it, as ${address} does: systemd gives it a meaning.`);
+  };
+  refuseZone("COACH_HOST", host);
   // As a URL writes it: every way to write "every IPv6 address" becomes [::].
   const { hostname } = endpointAt(address);
   if (["0.0.0.0", "[::]", "[::ffff:0:0]"].includes(hostname)) {
@@ -113,6 +117,7 @@ function listening(settings: NodeJS.Dict<string>): Address & { clients: string[]
   }
   const clients = (settings.COACH_CLIENTS ?? "").split(/[\s,]+/).filter((client) => client !== "");
   for (const client of clients) {
+    refuseZone("COACH_CLIENTS", client);
     const [address, prefix, ...rest] = client.split("/");
     const family = isIP(address!);
     const isRange = prefix === undefined || (/^\d+$/.test(prefix) && Number(prefix) >= 8 && Number(prefix) <= (family === 6 ? 128 : 32));
@@ -124,7 +129,8 @@ function listening(settings: NodeJS.Dict<string>): Address & { clients: string[]
   if (!isLoopback && clients.length === 0) {
     throw new Problem(`COACH_HOST is ${host}, which only this machine could reach. Name who else may in COACH_CLIENTS.`);
   }
-  return { host, port, clients };
+  // A connection from this machine to an address that isn't loopback comes from that address.
+  return { host, port, allowed: isLoopback ? clients : [host, ...clients] };
 }
 
 /** Whether `path` is `folder` or in it. */

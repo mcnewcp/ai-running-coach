@@ -44,7 +44,19 @@ describe("coach unit", () => {
 
     server.configure({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "192.0.2.10 192.0.2.16/28" });
     await server.coach(["unit"]);
-    expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost 192.0.2.10 192.0.2.16/28"]);
+    expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost 192.0.2.1 192.0.2.10 192.0.2.16/28"]);
+  });
+
+  it("lets this machine in at the address the server listens on, which isn't loopback", async () => {
+    const server = homeServer({ COACH_HOST: "2001:db8::1", COACH_CLIENTS: "2001:db8::10" });
+    await server.coach(["unit"]);
+    expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost 2001:db8::1 2001:db8::10"]);
+
+    for (const COACH_HOST of ["127.0.0.2", "::1", "localhost"]) {
+      server.configure({ COACH_HOST });
+      await server.coach(["unit"]);
+      expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost"]);
+    }
   });
 
   it("says how to install it, until the installed one is the same", async () => {
@@ -73,6 +85,8 @@ describe("coach unit", () => {
     ["listening on every IPv6 address", () => ({ COACH_HOST: "0:0::0", COACH_CLIENTS: "192.0.2.10" }), /COACH_HOST.*every/],
     ["listening beyond this machine for nobody in particular", () => ({ COACH_HOST: "192.0.2.1" }), /COACH_CLIENTS/],
     ["letting everyone in", () => ({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "0.0.0.0/0" }), /COACH_CLIENTS/],
+    ["an address with a zone, which systemd would read as something else", () => ({ COACH_HOST: "fe80::1%eth0", COACH_CLIENTS: "192.0.2.10" }), /^COACH_HOST.*%/],
+    ["a client's address with a zone", () => ({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "fe80::1%eth0" }), /^COACH_CLIENTS.*%/],
     ["a database straight in the home directory", ({ home }) => ({ COACH_DATABASE: `${home}/record.sqlite` }), /COACH_DATABASE.*home/],
     ["a database in the documents folder", ({ documents }) => ({ COACH_DATABASE: `${documents}/db/record.sqlite` }), /COACH_DATABASE.*COACH_DOCUMENTS/],
     ["a user that isn't a name", () => ({ COACH_USER: "robin\nExecStartPre=/bin/true" }), /COACH_USER/],

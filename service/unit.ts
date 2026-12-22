@@ -5,14 +5,14 @@ import { Problem, type ServiceConfig } from "./config.ts";
 import { UNIT, unitState } from "./systemd.ts";
 
 /** Fills in the template that belongs to this copy of the code. */
-export function renderUnit({ app, file, databaseFolder, documents, user, clients }: ServiceConfig): string {
+export function renderUnit({ app, file, databaseFolder, documents, user, allowed }: ServiceConfig): string {
   const values: Record<string, string> = {
     APP: app,
     CONFIG: file,
     DATABASEFOLDER: databaseFolder,
     DOCUMENTS: documents,
     USER: user,
-    CLIENTS: clients.join(" "),
+    ALLOWED: allowed.join(" "),
   };
   return readFileSync(join(import.meta.dirname, UNIT), "utf8").replace(/@([A-Z]+)@/g, (_, name: string) => {
     const value = values[name];

@@ -45,8 +45,9 @@ PrivateTmp=yes
 PrivateDevices=yes
 
 # Whatever address it listens on, only this machine and COACH_CLIENTS get through.
+# This machine reaches an address that isn't loopback from that same address, so it's here too.
 IPAddressDeny=any
-IPAddressAllow=localhost @CLIENTS@
+IPAddressAllow=localhost @ALLOWED@
 # No Unix sockets: the user may be in a group whose socket (Docker, Incus) is as good as root.
 RestrictAddressFamilies=AF_INET AF_INET6
 
