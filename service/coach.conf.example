@@ -23,7 +23,7 @@ COACH_REPOSITORY=https://github.com/mcnewcp/ai-running-coach.git
 COACH_DATABASE=/home/runner/.local/share/ai-running-coach/record.sqlite
 
 # The coach's folder in the vault, and never the vault itself: the service
-# sees everything in it.
+# sees everything in it. The folder itself, and not a symlink to it.
 COACH_DOCUMENTS="/home/runner/Vault/Coach"
 
 # Where the server listens. Until the coach has a VM of its own, keep it on

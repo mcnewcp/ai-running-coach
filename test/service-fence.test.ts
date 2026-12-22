@@ -2,7 +2,7 @@
 // systemd's own part of the fence needs root, so it's only proven on the
 // runner's machine (docs/home-server.md). Here: what systemd is asked for, and
 // that the proof fails when there's no fence.
-import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type HomeServer, homeServer } from "./home-server";
@@ -81,6 +81,17 @@ describe("coach run", () => {
     expect(code).toBe(0);
     expect(() => server.lastSudo()).toThrow();
   });
+});
+
+it.each([["fence"], ["run", "--", "scripts/import.ts"]])("coach %s refuses a documents folder that has become a symlink", async (...command) => {
+  const server = homeServer();
+  await install(server);
+  renameSync(server.documents, join(server.vault, "Elsewhere"));
+  symlinkSync("Elsewhere", server.documents);
+  const { code, output } = await server.coach(command);
+  expect(output).toMatch(/COACH_DOCUMENTS.*symlink/);
+  expect(code).toBe(1);
+  expect(() => server.lastSudo()).toThrow();
 });
 
 describe("coach fence", () => {

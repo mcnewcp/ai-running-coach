@@ -14,6 +14,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
+# systemd follows a symlink when it binds a folder into the fence, and from the
+# inside the server can't tell. So this looks from the outside, which is what + does.
+ExecStartPre=+/usr/bin/test ! -L "@DOCUMENTS@"
 ExecStart="@APP@/current/node" "--env-file=@CONFIG@" --import tsx src/main.ts
 Restart=on-failure
 RestartSec=2

@@ -160,7 +160,7 @@ A sync client watches the documents folder and the runner edits it from their de
 
 **Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost. Only a comparison happens in between. Creating has no such gap.
 
-If the server was given the folder by a bind mount, as the installed service is, and the folder is deleted and made again, the server still has the old one. The tools then fail, saying so, until the server is restarted.
+If the server was given the folder by a bind mount, as the installed service is, it can't tell whether that followed a symlink, so [the service's unit checks](docs/home-server.md#the-fence) before the server starts. And if the folder is deleted and made again, the server still has the old one. The tools then fail, saying so, until the server is restarted.
 
 Obsidian Sync's documentation says it skips hidden files and folders, so staged files shouldn't be uploaded.
 

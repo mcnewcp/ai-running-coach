@@ -1,10 +1,10 @@
 // The home server's configuration file (service/coach.conf.example). The
 // installed server reads the same file, with the same parser, for the settings
 // src/config.ts names.
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isIP } from "node:net";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { type Address, endpointAt, readAddress } from "../src/address.ts";
 
@@ -77,7 +77,13 @@ export function readServiceConfig(path: string): ServiceConfig {
     ...listening(settings),
     syncService,
   };
-  checkApart(config);
+  // systemd follows a symlink when it binds a folder into the fence. The server
+  // would then see an ordinary folder there, and couldn't refuse it itself.
+  if (lstatSync(config.documents, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Problem(`COACH_DOCUMENTS (${config.documents}) is a symlink. It must be the folder itself.`);
+  }
+  checkApart(config, (path) => path);
+  checkApart(config, realPath);
   return config;
 }
 
@@ -124,16 +130,34 @@ function listening(settings: NodeJS.Dict<string>): Address & { clients: string[]
 /** Whether `path` is `folder` or in it. */
 const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder === "/" ? "/" : `${folder}/`);
 
-/** Fails if the places the service sees overlap, or one of them is so wide that it shows the home directory. */
-function checkApart({ app, databaseFolder, documents, file }: ServiceConfig): void {
+/** Where `path` is once every symlink on the way is followed. What isn't there yet is where it would be created. */
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch (error) {
+    const { code, message } = error as NodeJS.ErrnoException;
+    if (code !== "ENOENT") throw new Problem(`Where ${path} really is couldn't be checked: ${message}.`);
+    return join(realPath(dirname(path)), basename(path));
+  }
+}
+
+/**
+ * Fails if the places the service sees overlap, or one of them is so wide that
+ * it shows the home directory. `at` says which path to go by: the one that's
+ * written, or the one it really leads to.
+ */
+function checkApart(config: ServiceConfig, at: (path: string) => string): void {
   const places: [string, string][] = [
-    ["COACH_DATABASE's folder", databaseFolder],
-    ["COACH_DOCUMENTS", documents],
-    ["COACH_APP", app],
+    ["COACH_DATABASE's folder", at(config.databaseFolder)],
+    ["COACH_DOCUMENTS", at(config.documents)],
+    ["COACH_APP", at(config.app)],
   ];
-  const home = resolve(homedir());
+  const file = at(config.file);
+  const home = at(resolve(homedir()));
   for (const [name, place] of places) {
     if (isWithin(home, place)) throw new Problem(`${name} is ${place}, which would show the service the whole home directory. Give it a folder of its own.`);
+  }
+  for (const [name, place] of places) {
     if (isWithin(file, place)) throw new Problem(`The configuration file can't be in ${name} (${place}).`);
     for (const [other, otherPlace] of places) {
       if (name !== other && isWithin(place, otherPlace)) throw new Problem(`${name} (${place}) can't be in ${other} (${otherPlace}).`);

@@ -22,7 +22,7 @@ In a checkout, `coach` is `node service/cli.ts`, which needs nothing installed. 
 
 Everything about your machine is in one file outside the repo, `~/.config/ai-running-coach/coach.conf`. `--config <file>` names another. [`service/coach.conf.example`](../service/coach.conf.example) explains each setting. The server reads its own settings from the same file.
 
-`coach` refuses a configuration that would widen the fence: places that contain each other or the home directory, listening on every address, or listening beyond this machine without saying for whom.
+`coach` refuses a configuration that would widen the fence: places that contain each other or the home directory, wherever symlinks on the way lead, a vault folder that is itself a symlink, listening on every address, or listening beyond this machine without saying for whom.
 
 ## Installing
 
@@ -100,7 +100,7 @@ That leaves the Athlete Record: the database's folder (`~/.local/share/ai-runnin
 
 The unit is rendered from [`service/ai-running-coach.service`](../service/ai-running-coach.service):
 
-- **Files:** home directories, `/mnt`, `/media` and `/srv` are replaced by empty read-only ones. Put back are the deployed copy and the configuration, read-only, and the database's folder and the coach's vault folder. The rest of the system is read-only, and `/tmp` is the service's own.
+- **Files:** home directories, `/mnt`, `/media` and `/srv` are replaced by empty read-only ones. Put back are the deployed copy and the configuration, read-only, and the database's folder and the coach's vault folder. The rest of the system is read-only, and `/tmp` is the service's own. systemd follows a symlink when it puts a folder back, and the server can't tell from the inside, so the unit checks from the outside, before every start, that the vault folder isn't one.
 - **Network:** the kernel drops every packet to or from anything but this machine, and `COACH_CLIENTS` if set, whatever address the server listens on. Unix sockets are refused too, because your user may be in a group (Docker's, Incus's) whose socket is as good as root.
 - **The rest:** no privileges, no way to gain any, a filtered set of system calls and a memory limit.
 
@@ -168,6 +168,7 @@ If the import says a document changed while it was running, an edit arrived by s
 Start with `coach status`, then `journalctl -u ai-running-coach.service`.
 
 - **`status=226/NAMESPACE`:** a path in the configuration isn't there, most often the vault folder. The service keeps trying, up to 5 minutes apart. To try at once, restart it.
+- **`ExecStartPre` failed with `status=1/FAILURE`:** the vault folder is a symlink. It has to be the folder itself: put a real folder there, or change `COACH_DOCUMENTS`.
 - **The server hangs:** an endless `query` freezes it. Restart it.
 
 ## Living with the vault's sync
