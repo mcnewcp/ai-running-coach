@@ -125,6 +125,44 @@ sudo systemctl start ai-running-coach.service
 - It refuses while the service is running or about to restart. Its output comes to your terminal and its exit code is passed on.
 - `--print` prints the command instead, to read before running it.
 
+## Importing the archive
+
+The final import (#16) makes the real database and the coach's vault folder hold what the private archive does ([README](../README.md#importing-the-archive)). It runs under the fence, while the service is stopped, so nothing else on this machine writes to them.
+
+**It replaces everything recorded since the last import**, so don't run it again once you coach with the new system.
+
+1. **Get ready.** Deploy a version that has the import, and check that `coach status` finds nothing wrong. Have the archive's checkout, with its reviewed extraction folder, on this machine. Wait until the vault has finished syncing, and don't edit the coach's folder on any device until step 5 is done.
+2. **Stop the service**, and leave it stopped until step 5:
+
+   ```sh
+   sudo systemctl stop ai-running-coach.service
+   ```
+
+3. **Do a dry run.** Use the paths in your configuration, in full:
+
+   ```sh
+   /opt/ai-running-coach/coach run --read <archive> -- \
+     scripts/import.ts <archive> --database <COACH_DATABASE> --documents <COACH_DOCUMENTS> --dry-run
+   echo $?
+   ```
+
+   It has to print 0. Every line of the verification must say `ok`, and there must be no unresolved records, nothing missing and no links that couldn't be rewritten. Read the warnings, and the documents it would replace and remove. If something is wrong, fix the archive and do the dry run again. If it says a store isn't there yet, check the path you gave.
+4. **Run it for real**: the same command without `--dry-run`. It lists the changes again and asks `Go ahead? [y/N]`. If it can't take your answer it changes nothing: once you've read the dry run, use `--yes`. It has to exit 0 too.
+5. **Run it once more.** It has to say `Nothing to change.` Then start the service, and check it:
+
+   ```sh
+   sudo systemctl start ai-running-coach.service
+   /opt/ai-running-coach/coach status
+   ```
+
+   Then check that the documents appear on your devices.
+
+If the extraction folder isn't in the archive, add `--read <extraction>` before the `--`, and `--extraction <extraction>` after the script.
+
+If the import says a document changed while it was running, an edit arrived by sync. Wait for the sync to finish and run it again. The same goes for an import that was cut off.
+
+**The reports hold Athlete Record data.** The import only prints them. If you save one to a file, keep it on this machine and out of any repo.
+
 ## When something is wrong
 
 Start with `coach status`, then `journalctl -u ai-running-coach.service`.

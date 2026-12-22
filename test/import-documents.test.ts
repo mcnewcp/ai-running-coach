@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ArchiveSource, rebuildDocuments, rebuildStructuredRecord } from "../src/import";
+import { applyDocuments, type ArchiveSource, planDocuments, rebuildDocuments, rebuildStructuredRecord } from "../src/import";
 import { archiveFixture, fixture } from "./archive-fixture";
 import { callTool, connect, obsidian, resetDatabase, resetDocuments, stores } from "./mcp";
 
@@ -245,7 +245,7 @@ describe("the document import", () => {
     ]);
   });
 
-  it("wipes the vault's documents before rebuilding it, leaving everything else in it alone", async () => {
+  it("removes the documents the archive doesn't have, leaving everything else in the vault alone", async () => {
     const client = await connect();
     await callTool(client, "write_document", { path: "Stray/note.md", content: "# Stray\n", create_only: true });
     // Obsidian's own settings.
@@ -254,6 +254,23 @@ describe("the document import", () => {
     expect(await callTool(client, "list_documents", { prefix: "Stray/" })).toMatchObject({ documents: [] });
     // A named exception to the one seam (README, Testing): the tools refuse hidden paths, so read the vault directly.
     expect(obsidian.read(".obsidian/app.json")).toBe("{}");
+  });
+
+  it.each<[string, () => void]>([
+    ["edits a document it would replace", () => obsidian.save("Runner Profile.md", "# Edited since\n")],
+    ["edits a document it would remove", () => obsidian.save("Stray/note.md", "# Edited since\n")],
+    ["deletes a document it would replace", () => obsidian.delete("Runner Profile.md")],
+    ["creates a document it would write", () => obsidian.save("Resources/synthetic-rehab.md", "# Created since\n")],
+  ])("changes nothing when the runner %s after it was planned", async (_, edit) => {
+    obsidian.save("Runner Profile.md", "# Old\n");
+    obsidian.save("Stray/note.md", "# Stray\n");
+    await rebuildStructuredRecord(stores.db, fixture);
+    const plan = await planDocuments(stores.db, stores.documents, fixture);
+    edit();
+    const vault = async () => stores.documents.list("");
+    const before = await vault();
+    await expect(applyDocuments(stores.documents, plan)).rejects.toThrow(/changed while the import was running/);
+    expect(await vault()).toEqual(before);
   });
 
   it("gives identical results when run twice", async () => {
@@ -267,7 +284,7 @@ describe("the document import", () => {
     const firstReport = await importArchive();
     const first = await vault();
     const secondReport = await importArchive();
-    expect(secondReport).toEqual(firstReport);
+    expect(secondReport).toEqual({ ...firstReport, written: [], unchanged: firstReport.written });
     expect(await vault()).toEqual(first);
     expect(first).toHaveLength(10);
     expect(firstReport.written).toEqual(first.map((d) => d.path));

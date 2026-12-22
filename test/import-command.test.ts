@@ -1,17 +1,40 @@
 // The `npm run import` command, run as a process of its own over the
 // synthetic archive, into this file's stores.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { FIXTURE_FOLDER } from "./archive-fixture";
 import { callTool, connect, storage } from "./mcp";
 
-function runImport(...args: string[]): { code: number | null; output: string; error: string } {
+type Outcome = { code: number | null; output: string; error: string };
+
+function runImport(...args: string[]): Outcome {
+  return answering("", ...args);
+}
+
+/** Runs the import with `answer` typed into it, and nothing more to come. */
+function answering(answer: string, ...args: string[]): Outcome {
   const { status, stdout, stderr } = spawnSync(process.execPath, ["--import", "tsx", "scripts/import.ts", ...args], {
     cwd: join(import.meta.dirname, ".."),
     encoding: "utf8",
+    input: answer,
   });
   return { code: status, output: stdout, error: stderr };
 }
@@ -23,9 +46,42 @@ function temporaryFolder(): string {
   return folder;
 }
 
+/** Stores of the test's own, and an archive it can change. */
+function scratch() {
+  const folder = temporaryFolder();
+  const archive = join(folder, "archive");
+  const [database, documents] = [join(folder, "stores/record.sqlite"), join(folder, "stores/vault")];
+  cpSync(FIXTURE_FOLDER, archive, { recursive: true });
+  return {
+    archive,
+    stores: join(folder, "stores"),
+    database,
+    documents,
+    run: (...args: string[]) => runImport(archive, "--database", database, "--documents", documents, ...args),
+    answer: (answer: string) => answering(answer, archive, "--database", database, "--documents", documents),
+  };
+}
+
+const WEEK_1 = "programs/2031-01-synthetic-spring-half/logs/week-01.md";
+const WEEK_2 = "programs/2031-01-synthetic-spring-half/logs/week-02.md";
+const VAULT_WEEK_1 = "Programs/2031-01-synthetic-spring-half/Logs/week-01.md";
+const VAULT_WEEK_2 = "Programs/2031-01-synthetic-spring-half/Logs/week-02.md";
+
+/** Everything on disk under `folder`, hidden files included: what each is, holds, and when it last changed at all. */
+function onDisk(folder: string): Record<string, unknown> {
+  const names = readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
+  return Object.fromEntries(
+    ["", ...names].map((name) => {
+      const file = join(folder, name);
+      const { ino, mode, mtimeNs, ctimeNs } = lstatSync(file, { bigint: true });
+      return [name, { ino, mode, mtimeNs, ctimeNs, content: lstatSync(file).isFile() ? readFileSync(file, "hex") : null }];
+    }),
+  );
+}
+
 describe("the import command", () => {
   it("rebuilds the stores named on the command line, prints both reports, and fails if anything didn't match", async () => {
-    const { code, output } = runImport(FIXTURE_FOLDER, "--database", storage.database, "--documents", storage.documents);
+    const { code, output } = runImport(FIXTURE_FOLDER, "--database", storage.database, "--documents", storage.documents, "--yes");
     expect(output).toMatch(/DIFF +Runs +13 +12/);
     expect(output).toMatch(/Unresolved records \(not imported\): 1/);
     expect(output).toMatch(/Documents written to the vault: 10/);
@@ -54,7 +110,7 @@ describe("the import command", () => {
     edit("programs/2031-01-synthetic-spring-half/logs/week-01.md", "(../../../notes/gone.md)");
 
     const [database, documents] = [join(folder, "stores/record.sqlite"), join(folder, "stores/vault")];
-    const { code, output } = runImport(archive, "--extraction", extraction, "--database", database, "--documents", documents);
+    const { code, output } = runImport(archive, "--extraction", extraction, "--database", database, "--documents", documents, "--yes");
     expect(output).not.toMatch(/DIFF/);
     expect(code).toBe(0);
     // Private to the user who ran it: the stores hold the whole Athlete Record.
@@ -63,10 +119,228 @@ describe("the import command", () => {
     expect(readFileSync(join(documents, "Runner Profile.md"), "utf8")).toMatch(/^---\ntimezone: Europe\/London\n---\n/);
   });
 
+  it("changes nothing on disk when it's run again straight after", () => {
+    const { run, stores } = scratch();
+    run("--yes");
+    const before = onDisk(stores);
+    const { output } = run("--yes");
+    expect(onDisk(stores)).toEqual(before);
+    expect(output).toMatch(/Documents left as they are: 10/);
+  });
+
+  it("replaces a changed document, writes a new one, removes one the archive dropped, and touches nothing else", () => {
+    const { run, archive, documents } = scratch();
+    run("--yes");
+    mkdirSync(join(documents, ".obsidian"));
+    writeFileSync(join(documents, ".obsidian/app.json"), "{}");
+    writeFileSync(join(documents, "route.png"), "synthetic");
+    const before = onDisk(documents);
+
+    // The runner's edit in the vault, and three changes in the archive.
+    writeFileSync(join(documents, "Runner Profile.md"), "# Edited on the phone\n");
+    writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
+    rmSync(join(archive, WEEK_2));
+    writeFileSync(join(archive, "programs/2031-01-synthetic-spring-half/logs/week-03.md"), "# Week 3\n");
+    const { output } = run("--yes");
+    expect(output).toMatch(/Documents written to the vault: 1\n/);
+    expect(output).toMatch(/Documents replaced: 2\n/);
+    expect(output).toMatch(/Documents removed: 1\n/);
+    expect(output).toMatch(/Documents left as they are: 7\n/);
+
+    const after = onDisk(documents);
+    const files = (disk: typeof before) => Object.keys(disk).filter((path) => /\.\w+$/.test(path) && path !== ".coach-staging");
+    const added = files(after).filter((path) => !(path in before));
+    const touched = files(after).filter((path) => path in before && !isDeepStrictEqual(after[path], before[path]));
+    expect(added).toEqual(["Programs/2031-01-synthetic-spring-half/Logs/week-03.md"]);
+    expect(touched).toEqual([VAULT_WEEK_1, "Runner Profile.md"]);
+    expect(files(before).filter((path) => !(path in after))).toEqual([VAULT_WEEK_2]);
+    expect(readFileSync(join(documents, VAULT_WEEK_1), "utf8")).toBe("# Week 1, revised\n");
+    expect(readFileSync(join(documents, "Runner Profile.md"), "utf8")).toMatch(/^---\ntimezone: /);
+  });
+
+  it("reports in a dry run what it would write, replace and remove, and changes nothing", () => {
+    const { run, archive, documents, stores } = scratch();
+    run("--yes");
+    writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
+    rmSync(join(archive, WEEK_2));
+    writeFileSync(join(archive, "programs/2031-01-synthetic-spring-half/logs/week-03.md"), "# Week 3\n");
+    // Left by a crash. The server's next start clears it, and so does an import, but not a dry run.
+    writeFileSync(join(documents, ".coach-staging/00000000-0000-4000-8000-000000000000.staged"), "synthetic");
+    const before = onDisk(stores);
+    const { output, code } = run("--dry-run");
+    expect(output).toMatch(/Documents to write: 1\n +Programs\/2031-01-synthetic-spring-half\/Logs\/week-03\.md\n/);
+    expect(output).toMatch(/Documents to replace: 1\n +Programs\/2031-01-synthetic-spring-half\/Logs\/week-01\.md\n/);
+    expect(output).toMatch(/Documents to remove: 1\n +Programs\/2031-01-synthetic-spring-half\/Logs\/week-02\.md\n/);
+    // Both reports, as when it's for real.
+    expect(output).toMatch(/DIFF +Runs +13 +12/);
+    expect(output).toMatch(/Links that couldn't be rewritten \(left as they were\): 0/);
+    expect(output).toMatch(/Dry run: nothing was changed\./);
+    expect(onDisk(stores)).toEqual(before);
+    expect(code).toBe(1);
+  });
+
+  it("creates no stores in a dry run, and says they aren't there", () => {
+    const { run, stores } = scratch();
+    const { output } = run("--dry-run");
+    expect(output).toMatch(/Documents to write: 10\n/);
+    expect(output).toMatch(/record\.sqlite isn't there yet/);
+    expect(output).toMatch(/vault isn't there yet/);
+    expect(existsSync(stores)).toBe(false);
+  });
+
+  it("says what it will remove and asks before it changes anything", () => {
+    const { run, answer, archive, documents, stores } = scratch();
+    run("--yes");
+    rmSync(join(archive, WEEK_2));
+    writeFileSync(join(archive, "data/runs.csv"), readFileSync(join(archive, "data/runs.csv"), "utf8").replace(/^2030-12-30.*\n/m, ""));
+    const before = onDisk(stores);
+    for (const no of ["n\n", "\n", "maybe\n", ""]) {
+      const { output, code } = answer(no);
+      expect(output).toMatch(/Documents to remove: 1\n +Programs\/2031-01-synthetic-spring-half\/Logs\/week-02\.md\n[^]*Go ahead\? \[y\/N\]/);
+      expect(output).toMatch(/Nothing was changed\./);
+      expect(onDisk(stores)).toEqual(before);
+      expect(code).toBe(1);
+    }
+    const { output } = answer("y\n");
+    expect(output).toMatch(/Documents removed: 1\n/);
+    expect(existsSync(join(documents, VAULT_WEEK_2))).toBe(false);
+  });
+
+  it("asks nothing when there's nothing to change", () => {
+    const { run } = scratch();
+    run("--yes");
+    const { output } = run();
+    expect(output).not.toMatch(/Go ahead/);
+    expect(output).toMatch(/Nothing to change/);
+  });
+
+  it("says how many records it will replace, when the database has others than the archive", async () => {
+    const { run, database } = scratch();
+    run("--yes");
+    const db = new DatabaseSync(database);
+    db.exec("INSERT INTO shoes (id, status, warn_at_miles) VALUES ('racer-red', 'active', 300)");
+    const shoes = () => db.prepare("SELECT id FROM shoes ORDER BY id").all().map(({ id }) => id);
+    expect(shoes()).toContain("racer-red");
+    const before = shoes().length;
+    const { output } = run();
+    expect(output).toMatch(new RegExp(`shoes +${before} -> ${before - 1}\\n`));
+    run("--yes");
+    expect(shoes()).not.toContain("racer-red");
+    expect(shoes()).toHaveLength(before - 1);
+    db.close();
+  });
+
+  it("leaves the whole old record, and the vault, if the database can't be rebuilt", () => {
+    const { run, archive, stores, database } = scratch();
+    run("--yes");
+    const db = new DatabaseSync(database);
+    // Fails near the end, after most of the new record is in.
+    db.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON race_results BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END");
+    db.exec("DELETE FROM check_ins");
+    const record = () => ["runs", "check_ins", "race_results", "programs"].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
+    const before = record();
+    const vault = onDisk(join(stores, "vault"));
+    writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
+    const { code, error } = run("--yes");
+    expect(code).toBe(1);
+    expect(error).toMatch(/synthetic failure/);
+    expect(record()).toEqual(before);
+    expect(onDisk(join(stores, "vault"))).toEqual(vault);
+    db.close();
+  });
+
+  it.each<[string, (at: { archive: string; documents: string }) => void, RegExp[]]>([
+    [
+      "names other devices don't accept",
+      ({ archive }) => {
+        writeFileSync(join(archive, "programs/2031-01-synthetic-spring-half/logs/week 1: easy.md"), "# Synthetic\n");
+        writeFileSync(join(archive, "programs/2031-01-synthetic-spring-half/logs/what?.md"), "# Synthetic\n");
+      },
+      [/week 1: easy\.md.*can't have :/, /what\?\.md.*can't have \?/],
+    ],
+    [
+      "two names that differ only by case",
+      ({ archive }) => writeFileSync(join(archive, WEEK_1.replace("week-01", "Week-01")), "# Synthetic\n"),
+      [/Week-01\.md.*week-01\.md/],
+    ],
+    [
+      "two folders that differ only by case",
+      ({ archive }) => {
+        mkdirSync(join(archive, "programs/2031-01-Synthetic-spring-half/plans"), { recursive: true });
+        writeFileSync(join(archive, "programs/2031-01-Synthetic-spring-half/plans/other.md"), "# Synthetic\n");
+      },
+      [/2031-01-Synthetic-spring-half.*2031-01-synthetic-spring-half/],
+    ],
+    [
+      "a name that differs only by case from something in the vault",
+      ({ archive, documents }) => {
+        writeFileSync(join(archive, "programs/2031-01-synthetic-spring-half/logs/photo.md"), "# Synthetic\n");
+        mkdirSync(join(documents, "Programs/2031-01-synthetic-spring-half/Logs/Photo.md"));
+      },
+      [/photo\.md.*Photo\.md/],
+    ],
+    [
+      "a document where the vault has a folder",
+      ({ archive, documents }) => {
+        writeFileSync(join(archive, "programs/2031-01-synthetic-spring-half/logs/photo.md"), "# Synthetic\n");
+        mkdirSync(join(documents, "Programs/2031-01-synthetic-spring-half/Logs/photo.md"));
+      },
+      [/photo\.md.*folder/],
+    ],
+    [
+      "a document that's too large",
+      ({ archive }) => writeFileSync(join(archive, WEEK_1), "x".repeat(1024 * 1024 + 1)),
+      [/week-01\.md.*larger than 1 MiB/],
+    ],
+    [
+      "a document where the vault has a symlink",
+      ({ documents }) => {
+        rmSync(join(documents, VAULT_WEEK_1));
+        symlinkSync("../../../route.png", join(documents, VAULT_WEEK_1));
+      },
+      [/week-01\.md.*symlink/],
+    ],
+  ])("changes nothing, and says why, when the vault can't take %s", (_, change, reasons) => {
+    const { run, archive, documents, stores } = scratch();
+    run("--yes");
+    change({ archive, documents });
+    rmSync(join(archive, WEEK_2));
+    const before = onDisk(stores);
+    for (const flag of ["--dry-run", "--yes"]) {
+      const { code, error } = run(flag);
+      for (const reason of reasons) expect(error).toMatch(reason);
+      expect(error).toMatch(/Nothing was changed\./);
+      expect(onDisk(stores)).toEqual(before);
+      expect(code).toBe(1);
+    }
+  });
+
+  it("can rename a document by case alone, because the old one goes first", () => {
+    const { run, archive, documents } = scratch();
+    run("--yes");
+    renameSync(join(archive, WEEK_2), join(archive, WEEK_2.replace("week-02", "Week-02")));
+    const { output } = run("--yes");
+    expect(output).toMatch(/Documents removed: 1\n/);
+    expect(readdirSync(join(documents, "Programs/2031-01-synthetic-spring-half/Logs")).sort()).toEqual(["Week-02.md", "week-01.md"]);
+  });
+
+  it("fails if two archive files make the same document, because one of them isn't imported", () => {
+    const { run, archive } = scratch();
+    const config = join(archive, "extraction/vault.json");
+    writeFileSync(
+      config,
+      readFileSync(config, "utf8").replace('"resources": [', '"resources": [{ "from": "data/shoes.md", "to": "Resources/synthetic-rehab.md" }, '),
+    );
+    const { output, code } = run("--yes");
+    expect(output).toMatch(/Missing from the vault: 1\n.*Another document is already at Resources\/synthetic-rehab\.md/);
+    expect(code).toBe(1);
+  });
+
   it.each([
     ["no stores", [FIXTURE_FOLDER]],
     ["no documents folder", [FIXTURE_FOLDER, "--database", "unused.sqlite"]],
     ["no archive", ["--database", "unused.sqlite", "--documents", "unused"]],
+    ["both a dry run and a yes", [FIXTURE_FOLDER, "--database", "unused.sqlite", "--documents", "unused", "--dry-run", "--yes"]],
     ["an option it doesn't have", [FIXTURE_FOLDER, "--remote"]],
   ])("says how to use it, and imports nothing, when given %s", (_, args) => {
     const { code, error } = runImport(...args);

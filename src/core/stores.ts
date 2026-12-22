@@ -84,16 +84,7 @@ export type StoreWriteResult =
  * storage. It fails with a `DomainError` that says why when there's something
  * at a path that it won't use as a document, like a symlink or a file that's too large.
  */
-export interface DocumentStore {
-  /**
-   * Every file whose path starts with `prefix` (which can end partway through
-   * a name), sorted by path. It may include files that aren't documents, like
-   * Obsidian's settings: the core leaves them out. A file the store wouldn't
-   * read isn't listed.
-   */
-  list(prefix: string): Promise<{ path: string; version: string }[]>;
-  /** The file at `path`, or null if there isn't one. */
-  read(path: string): Promise<StoredDocument | null>;
+export interface DocumentStore extends DocumentReader {
   /**
    * Writes the file at `path` if `condition` holds, else writes nothing and
    * returns the conflict. A create can never overwrite anything, and an update
@@ -105,4 +96,22 @@ export interface DocumentStore {
   write(path: string, content: string, condition: WriteCondition): Promise<StoreWriteResult>;
   /** Deletes the files at `paths`, however many. A path with no file is fine. */
   delete(paths: string[]): Promise<void>;
+}
+
+/** The part of a document store that changes nothing. */
+export interface DocumentReader {
+  /**
+   * Every file whose path starts with `prefix` (which can end partway through
+   * a name), sorted by path. It may include files that aren't documents, like
+   * Obsidian's settings: the core leaves them out. A file the store wouldn't
+   * read isn't listed.
+   */
+  list(prefix: string): Promise<{ path: string; version: string }[]>;
+  /** The file at `path`, or null if there isn't one. */
+  read(path: string): Promise<StoredDocument | null>;
+  /**
+   * Fails, as `write` would, if a document with this content can't be put at
+   * `path` once the documents at `leaving` have been deleted.
+   */
+  check(path: string, content: string, leaving: ReadonlySet<string>): Promise<void>;
 }

@@ -1,6 +1,6 @@
 import { newNameProblem } from "./document-names";
 import { DomainError } from "./errors";
-import type { DocumentStore, WriteCondition } from "./stores";
+import type { DocumentReader, DocumentStore, WriteCondition } from "./stores";
 
 /**
  * The unstructured Athlete Record: markdown documents in the document store,
@@ -79,7 +79,7 @@ export type DocumentEntry = { path: string; version: string };
  * empty), sorted by path. Anything that isn't a document, like Obsidian's
  * `.obsidian/` settings or an image, is left out.
  */
-export async function listDocuments(store: DocumentStore, prefix: string): Promise<DocumentEntry[]> {
+export async function listDocuments(store: DocumentReader, prefix: string): Promise<DocumentEntry[]> {
   // A trailing `/` (or nothing at all) is fine: "everything in this folder".
   const segments = prefix === "" ? [] : prefix.split("/");
   if (segments.at(-1) === "" && segments.length > 1) segments.pop();
