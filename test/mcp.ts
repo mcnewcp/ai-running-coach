@@ -22,8 +22,29 @@ mkdirSync(storage.documents);
 
 const db = openDatabase(storage.database);
 
+let change: (() => void) | undefined;
+
+/**
+ * Makes the runner or the sync client act in the middle of a document write:
+ * runs `next` during the next one that gets as far as the disk, when its
+ * content is staged and about to be put in place.
+ */
+export function duringNextWrite(next: () => void): void {
+  change = next;
+  onTestFinished(() => (change = undefined));
+}
+
 /** The stores the tools use, for running the import into them. */
-export const stores: Stores = { db, documents: folderDocumentStore(storage.documents) };
+export const stores: Stores = {
+  db,
+  documents: folderDocumentStore(storage.documents, {
+    onStaged() {
+      const now = change;
+      change = undefined;
+      now?.();
+    },
+  }),
+};
 
 const server = await serve(stores, { host: "127.0.0.1", port: 0 });
 
@@ -35,6 +56,17 @@ afterAll(async () => {
   db.close();
   rmSync(temporary, { recursive: true });
 });
+
+/**
+ * Starts another server on the same database and the documents folder
+ * `documents`, as after a restart, and returns its endpoint. It's closed when
+ * the test finishes.
+ */
+export async function serveFolder(documents: string): Promise<URL> {
+  const another = await serve({ db, documents: folderDocumentStore(documents) }, { host: "127.0.0.1", port: 0 });
+  onTestFinished(() => another.close());
+  return another.url;
+}
 
 /**
  * Connects an MCP client to this test file's server, or to the one at
