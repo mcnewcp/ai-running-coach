@@ -189,6 +189,33 @@ For changes to tools you rarely need this: the tests call the tools without OAut
 
 After changing `wrangler.jsonc`, run `npm run cf-typegen` to regenerate `worker-configuration.d.ts`.
 
+### Private data on the development machine
+
+The runner's home server ([ADR 0005](docs/adr/0005-athlete-record-on-the-runners-home-server.md)) also holds another project's private data and the runner's real Obsidian vault. The installed service is confined to its own folders, but a development session runs as the runner's own user and could reach all of it. So:
+
+- **Development and tests use a made-up documents folder**, with synthetic pages. Never point them at the real vault, or at a copy of it.
+- **Only the installed service touches the real documents folder.**
+- **The other project's stores, its configuration and credentials, the sync client's state and the vault copy are off limits**: don't read, list, search or change them, whether with Claude's file tools, from the shell or from a script.
+
+Claude Code deny rules back this up. They name real paths, so they live in `.claude/settings.local.json`, which is gitignored: **never commit it, or put those paths in any other committed file**. On a machine that holds data like this, create the file at the root of the main checkout (sessions in its worktrees use it too), with a `Read`, an `Edit` and a `Bash` rule for each place:
+
+```json
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(~/path/to/private-folder/**)",
+      "Edit(~/path/to/private-folder/**)",
+      "Bash(*path/to/private-folder*)"
+    ]
+  }
+}
+```
+
+`~/` is the home directory, and an absolute path starts with two slashes (`//srv/private/**`). `Read` rules also cover Grep and Glob, and `Edit` rules cover every tool that edits files: a `Grep(…)`, `Glob(…)` or `Write(…)` rule with a path does nothing. `/permissions` lists the rules a session has loaded.
+
+The rules don't fully cover the shell. A `Bash` rule only matches the text of a command, so a script that opens files itself, or a recursive search started from a folder above, gets past it. The places are off limits there all the same. See [Claude Code's permission docs](https://code.claude.com/docs/en/permissions#read-and-edit).
+
 ### Testing
 
 ```sh
