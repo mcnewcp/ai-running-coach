@@ -49,7 +49,7 @@ cat > .env <<'EOF'
 COACH_DATABASE=.local/record.sqlite
 COACH_DOCUMENTS=.local/vault
 EOF
-npm run import -- test/fixtures/archive --database .local/record.sqlite --documents .local/vault   # optional: a synthetic runner
+npm run import -- test/fixtures/archive --database .local/record.sqlite --documents .local/vault --yes   # optional: a synthetic runner
 ```
 
 When it starts, the server applies any migration in [`migrations/`](migrations/) the database hasn't had, and won't start if one fails. On `SIGTERM` or `SIGINT` it finishes the requests it's serving, closes the database and stops.
@@ -168,26 +168,35 @@ Don't open the same documents folder from two processes at once, such as the imp
 
 ### Importing the archive
 
-The runner's history comes from the private archive repo, through a re-runnable import that wipes and rebuilds the stores. It's deterministic, so it can be dry-run as often as needed before cutover.
+The runner's history comes from the private archive repo, through a re-runnable import that makes the stores hold what the archive does. It's deterministic: running it again straight after changes nothing on disk. To run it on the installed service's stores, see [docs/home-server.md](docs/home-server.md#importing-the-archive).
 
 ```sh
-npm run import -- <archive> --database <file> --documents <folder> [--extraction <folder>]
+npm run import -- <archive> --database <file> --documents <folder> [--extraction <folder>] [--dry-run | --yes]
 ```
 
 - `<archive>` is a checkout of the private archive repo. It's only read.
-- `--database` and `--documents` are the stores to rebuild, each created if it isn't there. There's no default, because **the import wipes them**: every record in the database, and every document in the folder, including the runner's own Obsidian edits. Anything in the folder that isn't a document (like `.obsidian/` settings) is left alone.
+- `--database` and `--documents` are the stores to rebuild, each created if it isn't there. There's no default, because **the import replaces what they hold**: every record in the database, and every document in the folder that isn't in the archive or differs from it, including the runner's own Obsidian edits. Anything in the folder that isn't a document (like `.obsidian/` settings) is left alone, and so are folders it leaves empty.
 - `--extraction <folder>` is the folder of reviewed extraction files, if it isn't `<archive>/extraction`.
+- `--dry-run` says what would change, prints both reports, and changes nothing.
+- `--yes` skips the question. Otherwise the import lists every document it will write, replace and remove, and how many rows each table has now and will have, and asks before it changes anything. Anything but `y` or `yes`, or no terminal to answer from, is a no. If there's nothing to change, it doesn't ask.
+
+It exits 0 if everything was imported and matched (or, in a dry run, would be), 2 if the command line is wrong, and 1 for anything else, a no included.
+
+Everything is worked out before anything changes. The record is built in memory, and the documents are checked against the vault: if the archive has a name the vault can't take (see [Sharing the vault](#sharing-the-vault)), or two that differ only by case, the import names them all and changes nothing. Then:
+
+- **The database** is replaced whole, in one transaction, so if that fails it still holds the old record. If it holds the same record already, it isn't touched.
+- **The documents** change only where they differ, since every write and removal is synced to the runner's devices: a new one is written, a changed one is replaced, one the archive doesn't have is removed, and the rest aren't touched. If a document changes while the import waits for an answer, the import stops before it touches any. If it's cut off partway, run it again.
 
 Every record is written through the domain core ([`src/import/`](src/import/)), so the import follows the same rules as the tools. It reads Shoes, Runs, Strength Sessions, Body-comp Scans and Race Results from the archive's `data/` files, and the reviewed pre-build Runs and Daily Check-ins from the extraction folder. A record the core rejects, e.g. one dated outside every Phase, isn't dropped silently: the report lists it as unresolved. The report then compares counts and totals with the archive's files: Runs, total miles, miles per Shoe, Strength Sessions and their entries, Body-comp Scans, Daily Check-ins and Race Results. The command exits non-zero unless everything was imported and matched.
 
-The same command rebuilds the vault ([`src/import/documents.ts`](src/import/documents.ts)), writing each document through the domain core, laid out as in [Documents](#documents):
+The same command makes the vault's documents ([`src/import/documents.ts`](src/import/documents.ts)), writing each document through the domain core, laid out as in [Documents](#documents):
 
 - The **Runner Profile**, made only of the athlete-specific parts the vault config names, with the Home Timezone as its `timezone` property.
 - Every **Plan and Log**: `programs/<name>/plans/…` and `programs/<name>/logs/…` become `Programs/<name>/Plans/…` and `Programs/<name>/Logs/…`, keeping the folder and file names. So each Phase's `planPath` in `structure.json` should name its Plan's path in that layout.
 - A **race narrative** for each race in `data/race-history.md`: its entry, at `Races/<YYYY-MM-DD>-<race>.md`, the path its Race Result links.
 - The athlete-specific **resources** the vault config names, under `Resources/`.
 
-Markdown links that pointed into the archive's layout are rewritten to the vault path of the document they pointed at, relative to the linking document. A link to one of the legacy data files becomes a note pointing at the structured record instead, e.g. `runs (structured record: Runs)`, and a link to a race's entry in the race history points at its narrative. The document report lists every link it couldn't rewrite (left as it was), and any Phase's Plan or Race Result's narrative that isn't in the vault. The command exits non-zero unless the report is empty. **The reports hold Athlete Record data, so keep them out of issues, PRs and logs.**
+Markdown links that pointed into the archive's layout are rewritten to the vault path of the document they pointed at, relative to the linking document. A link to one of the legacy data files becomes a note pointing at the structured record instead, e.g. `runs (structured record: Runs)`, and a link to a race's entry in the race history points at its narrative. The document report lists every link it couldn't rewrite (left as it was), any Phase's Plan or Race Result's narrative that isn't in the vault, and any archive file left out because another already makes the same document. The command exits non-zero unless the report is empty. **The reports hold Athlete Record data. The import only prints them: keep them out of issues, PRs and logs.**
 
 Anything that takes judgement about one runner lives in the archive, not here. The extraction folder's `structure.json` gives every Program with its Phases, as `upsert_program` takes them (including each Phase's `planPath`). It also maps each legacy free-text `training_goal` label to a Program, and optionally a Phase (`legacyLabels`), and rates each sleep-quality word in the extracted Check-ins from 0 to 10 (`checkIns.sleepQuality`). Records are placed in Phases by date (ADR 0003). The labels are only a cross-check: the report warns where a label disagrees with the Phase a record's date falls in.
 
@@ -268,7 +277,7 @@ Each test file gets its own server, database (with every migration applied) and 
 A few tests go beyond the seam:
 
 - [`test/shared-vault.test.ts`](test/shared-vault.test.ts) calls the tools while it changes the documents folder underneath them, as the runner and the sync client do, and checks what a write left on disk.
-- The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`. [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself.
+- The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`. [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself, and compares what's on disk before and after.
 - [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, and that it keeps its stores across a restart. It also checks which HTTP requests the server refuses.
 - `test/service-*.test.ts` run the `coach` command ([docs/home-server.md](docs/home-server.md)) as a process of its own, on the made-up home server in [`test/home-server.ts`](test/home-server.ts): a temporary folder, with stand-ins for `systemctl` and `sudo`. They can't show that systemd applies the fence. `coach fence` does that on the machine itself.
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query`, that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
