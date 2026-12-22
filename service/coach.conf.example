@@ -37,4 +37,4 @@ COACH_PORT=8787
 
 # The system service that syncs the vault to your devices. `coach status` says
 # whether it's active. Leave it out if there's none.
-#COACH_SYNC_SERVICE=vault-sync.service
+#COACH_SYNC_SERVICE=obsidian-sync.service

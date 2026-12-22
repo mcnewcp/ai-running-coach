@@ -7,7 +7,7 @@ import { type HomeServer, homeServer } from "./home-server";
 import { storage, url } from "./mcp";
 
 const UNIT = "ai-running-coach.service";
-const SYNC = "vault-sync.service";
+const SYNC = "obsidian-sync.service";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const seconds = (date: Date) => `@${Math.floor(date.getTime() / 1000)}`;
 

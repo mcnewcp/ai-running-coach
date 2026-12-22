@@ -1,7 +1,7 @@
 // A made-up home server in a temporary folder, for testing `coach`
 // (service/cli.ts) as the runner runs it: a process of its own. What it calls
 // on a real machine and CI hasn't got, systemd and sudo, are stand-ins on its
-// PATH. Their output is copied from systemd 259.
+// PATH. Their output is copied from a real systemd.
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
