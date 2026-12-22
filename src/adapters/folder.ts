@@ -20,8 +20,8 @@ const STAGED = /^[0-9a-f-]{36}\.staged$/;
  * folder that isn't there yet has no documents.
  */
 export function folderDocumentReader(folder: string): DocumentReader {
-  const walk = walking(folder);
-  if (lstatSync(walk.root, { throwIfNoEntry: false })) return readerOf(walk);
+  const access = accessTo(folder);
+  if (lstatSync(access.root, { throwIfNoEntry: false })) return readerOf(access);
   return {
     list: async () => [],
     read: async () => null,
@@ -29,7 +29,7 @@ export function folderDocumentReader(folder: string): DocumentReader {
   };
 }
 
-function readerOf({ inFolder, read, refuseSameName }: ReturnType<typeof walking>): DocumentReader {
+function readerOf({ inFolder, onTheWay, read, refuseSameName }: Access): DocumentReader {
   return {
     async list(prefix) {
       const documents: { path: string; version: string }[] = [];
@@ -64,15 +64,12 @@ function readerOf({ inFolder, read, refuseSameName }: ReturnType<typeof walking>
       explained(() => {
         if (read(location) !== null) return;
         refuseSameName(location, leaving);
-        const { folders, name } = location;
-        [...folders, name].forEach((segment, depth) =>
-          inFolder(folders.slice(0, depth), (folder) => {
-            const there = folder?.stats(segment);
-            if (!there || leaving.has(folder!.path(segment))) return;
-            if (depth === folders.length) throw new NotADocument(path, "it's a folder");
-            if (!there.isDirectory()) throw new NotADocument(folder!.path(segment), "it's a file, not a folder");
-          }),
-        );
+        onTheWay(location, (folder, name, isLast) => {
+          const there = folder.stats(name);
+          if (!there || leaving.has(folder.path(name))) return;
+          if (isLast) throw new NotADocument(path, "it's a folder");
+          if (!there.isDirectory()) throw new NotADocument(folder.path(name), "it's a file, not a folder");
+        });
       });
     },
   };
@@ -102,8 +99,8 @@ function readerOf({ inFolder, read, refuseSameName }: ReturnType<typeof walking>
  * put in place.
  */
 export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: () => void } = {}): DocumentStore {
-  const walk = walking(folder);
-  const { root, inFolder, inNewFolder, read, refuseSameName } = walk;
+  const access = accessTo(folder);
+  const { root, inFolder, inNewFolder, read, refuseSameName } = access;
 
   /**
    * Stages `bytes`, flushed to disk, and calls `place` to put the file at
@@ -178,7 +175,7 @@ export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: (
 
   // Nothing below awaits partway, so no other tool call runs in the middle of one.
   return {
-    ...readerOf(walk),
+    ...readerOf(access),
     async write(path, content, condition) {
       const bytes = bytesOf(path, content);
       return explained(() =>
@@ -203,20 +200,42 @@ export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: (
   };
 }
 
-/** How to get to what's in the documents folder `documents`, one folder at a time. */
-function walking(documents: string) {
-  // Resolved, because a `/` at the end would follow a symlink.
-  const root = resolve(documents);
-
+/** How to get to what's in the documents folder, one folder at a time. */
+type Access = {
+  /** The documents folder's own path on this machine. */
+  root: string;
   /**
    * Calls `use` with the folder at `folders`, or null if there's none. Opened
    * afresh each time, so that it's the folder that is there now.
    */
+  inFolder<T>(folders: string[], use: (folder: OpenFolder | null) => T): T;
+  /** Calls `use` with the folder at `folders`, creating what isn't there. */
+  inNewFolder<T>(folders: string[], use: (folder: OpenFolder) => T): T;
+  /**
+   * Calls `use` for each name in the path of `location`, from the first folder's
+   * to its own (`isLast`), with the folder that name is in. Leaves out names
+   * whose folder isn't there.
+   */
+  onTheWay(location: Location, use: (folder: OpenFolder, name: string, isLast: boolean) => void): void;
+  /** The bytes of the document at `location`, or null if there's none. */
+  read(location: Location): Buffer | null;
+  /**
+   * Fails if a new document at `location` would differ only by case from what's
+   * there: from the document, or from a folder on the way to it, which other
+   * devices would merge with the new one. What's at the paths `leaving` won't
+   * be there by then.
+   */
+  refuseSameName(location: Location, leaving?: ReadonlySet<string>): void;
+};
+
+function accessTo(documents: string): Access {
+  // Resolved, because a `/` at the end would follow a symlink.
+  const root = resolve(documents);
+
   function inFolder<T>(folders: string[], use: (folder: OpenFolder | null) => T): T {
     return within(folders, (folder, name) => folder.enter(name), use);
   }
 
-  /** Calls `use` with the folder at `folders`, creating what isn't there. */
   function inNewFolder<T>(folders: string[], use: (folder: OpenFolder) => T): T {
     return within(folders, (folder, name) => folder.enterOrCreate(name), (folder) => use(folder!));
   }
@@ -240,28 +259,26 @@ function walking(documents: string) {
     }
   }
 
-  const read = ({ folders, name }: Location) => inFolder(folders, (folder) => folder?.read(name) ?? null);
-
-  /**
-   * Fails if a new document at `path` would differ only by case from what's
-   * there: from the document, or from a folder on the way to it, which other
-   * devices would merge with the new one. What's at the paths `leaving` won't
-   * be there by then.
-   */
-  function refuseSameName({ path, folders, name }: Location, leaving: ReadonlySet<string> = new Set()): void {
+  function onTheWay({ folders, name }: Location, use: (folder: OpenFolder, name: string, isLast: boolean) => void): void {
     [...folders, name].forEach((segment, depth) =>
-      inFolder(folders.slice(0, depth), (folder) => {
-        const other = folder
-          ?.entries()
-          .find((entry) => entry.name !== segment && isSameName(entry.name, segment) && !leaving.has(folder.path(entry.name)));
-        if (!other) return;
-        const problem = `"${folder!.path(other.name)}" is there, and the runner's other devices can't tell the two names apart`;
-        throw new NotADocument(path, problem);
-      }),
+      inFolder(folders.slice(0, depth), (folder) => folder && use(folder, segment, depth === folders.length)),
     );
   }
 
-  return { root, inFolder, inNewFolder, read, refuseSameName };
+  const read = ({ folders, name }: Location) => inFolder(folders, (folder) => folder?.read(name) ?? null);
+
+  function refuseSameName(location: Location, leaving: ReadonlySet<string> = new Set()): void {
+    onTheWay(location, (folder, name) => {
+      const other = folder
+        .entries()
+        .find((entry) => entry.name !== name && isSameName(entry.name, name) && !leaving.has(folder.path(entry.name)));
+      if (!other) return;
+      const problem = `"${folder.path(other.name)}" is there, and the runner's other devices can't tell the two names apart`;
+      throw new NotADocument(location.path, problem);
+    });
+  }
+
+  return { root, inFolder, inNewFolder, onTheWay, read, refuseSameName };
 }
 
 /** A path, and the folders and the name it's made of. */
