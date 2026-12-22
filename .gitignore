@@ -1,4 +1,8 @@
 node_modules/
+# The server's configuration and stores in development.
+.env
+.local/
+# Left by the Cloudflare version in older checkouts. .dev.vars holds secrets.
 .wrangler/
 .dev.vars
 *.log

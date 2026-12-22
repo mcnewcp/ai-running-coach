@@ -1,11 +1,31 @@
 // The Coaching Framework (CLAUDE.md and resources/) tells the coach which MCP
 // tools to call. These tests keep it from drifting away from the tools the
-// server actually registers. vitest.config.ts reads the documents from disk
-// and the harness passes them on as `framework`.
+// server actually registers.
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { connect, framework } from "./mcp";
+import { connect } from "./mcp";
 
-const { documents, paths } = framework;
+const root = join(import.meta.dirname, "..");
+const ignored = new Set(["node_modules", ".git", ".claude"]);
+
+/** Every file path in the repo, for checking the framework's links. */
+const paths = readdirSync(root, { withFileTypes: true })
+  .filter((entry) => !ignored.has(entry.name))
+  .flatMap((entry) =>
+    entry.isDirectory()
+      ? readdirSync(join(root, entry.name), { recursive: true, withFileTypes: true })
+          .filter((inside) => inside.isFile())
+          .map((inside) => relative(root, join(inside.parentPath, inside.name)))
+      : [entry.name],
+  );
+
+/** The Coaching Framework's documents by path. */
+const documents = Object.fromEntries(
+  paths
+    .filter((path) => path === "CLAUDE.md" || (path.startsWith("resources/") && path.endsWith(".md")))
+    .map((path) => [path, readFileSync(join(root, path), "utf8")]),
+);
 
 /** Every tool name, property name and enum value the MCP server exposes. */
 async function interfaceVocabulary(): Promise<Set<string>> {

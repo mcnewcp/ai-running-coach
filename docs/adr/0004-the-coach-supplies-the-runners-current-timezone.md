@@ -6,10 +6,10 @@ A timezone is only needed to turn "now" into a date. Records are stored as local
 
 ## Considered Options
 
-- **A fixed Worker setting** (first version of #3): rejected because it gives the wrong day whenever the runner is away, especially late at night. As a Worker secret, it only stayed out of the public repo by treating a non-secret setting as a secret.
+- **A fixed server setting** (first version of #3): rejected because it gives the wrong day whenever the runner is away, especially late at night. As a deployment secret, it only stayed out of the public repo by treating a non-secret setting as a secret.
 - **The coach always supplies the timezone**: rejected because the coach doesn't always know it. Claude Code knows the date but not where the runner is. And `get_coaching_context` needs today's date before the coach has read anything about the runner.
 
 ## Consequences
 
-- Until the Runner Profile exists in R2 (#8) and `today` reads the Home Timezone from it (#9), the Home Timezone is a temporary default in code, US Central (`America/Chicago`).
+- There's no default. Without a Runner Profile, or with a `timezone` in it that's missing or invalid, a tool that needs the day fails and says what to fix, unless the coach passes a timezone.
 - The Home Timezone is part of the Athlete Record, so a template user sets their own in their Runner Profile, not in the repo.

@@ -25,13 +25,13 @@ export interface Database {
   batch(statements: Statement[]): Promise<unknown[][]>;
   /**
    * Runs one SELECT, with rows as arrays so columns that share a name are all
-   * kept. The core has already checked it's read-only. If SQLite rejects it,
-   * fails with SQLite's own message, without anything the runtime adds.
+   * kept. It runs on a read-only connection, so the database refuses a write to
+   * the record. If SQLite rejects the statement, fails with SQLite's own message.
    */
   select(sql: string): Promise<{ columns: string[]; rows: unknown[][] }>;
   /**
    * The names of the Athlete Record's tables, sorted. Leaves out SQLite's own
-   * tables and the runtime's (e.g. which migrations are applied).
+   * tables and the one that says which migrations are applied.
    */
   tables(): Promise<string[]>;
 }

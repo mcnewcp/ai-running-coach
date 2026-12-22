@@ -4,7 +4,7 @@ The domain interface is an MCP server running as a confined service on the runne
 
 We chose this before any real data had moved to the first design (below). The runner already runs another agent on this machine in the same way, and it removes the public endpoint, the sign-in, the cloud stores and a second sync engine.
 
-This replaces ADR 0002, which is deleted when the Worker code goes.
+This replaces ADR 0002, which was deleted with the Worker code.
 
 ## Considered Options
 
