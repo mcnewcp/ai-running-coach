@@ -2,7 +2,7 @@
 // environment.
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,6 +96,35 @@ describe("the server", () => {
     });
     expect(code).not.toBe(0);
     expect(message).toMatch(/documents folder/);
+  });
+
+  it("refuses to start when the documents folder is a symlink, however it's written", async () => {
+    const folder = temporaryFolder();
+    mkdirSync(join(folder, "elsewhere"));
+    symlinkSync(join(folder, "elsewhere"), join(folder, "vault"));
+    for (const documents of [join(folder, "vault"), `${join(folder, "vault")}/`]) {
+      const { code, message } = await failure({ COACH_DATABASE: join(folder, "record.sqlite"), COACH_DOCUMENTS: documents });
+      expect(code).not.toBe(0);
+      expect(message).toMatch(/documents folder.*symlink/);
+    }
+    expect(readdirSync(folder).sort()).toEqual(["elsewhere", "vault"]);
+    expect(readdirSync(join(folder, "elsewhere"))).toEqual([]);
+  });
+
+  it("creates its database and documents private to the user it runs as", async () => {
+    const folder = temporaryFolder();
+    mkdirSync(join(folder, "vault"));
+    const server = start({
+      COACH_DATABASE: join(folder, "record.sqlite"),
+      COACH_DOCUMENTS: join(folder, "vault"),
+      COACH_PORT: "0",
+    });
+    const client = await connect(await endpoint(server));
+    await callTool(client, "add_shoe", { id: "trainer-blue" });
+    await callTool(client, "write_document", { path: "Races/synthetic.md", content: "# Synthetic\n", create_only: true });
+    const created = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) => name !== "vault");
+    expect(created).toEqual(expect.arrayContaining(["record.sqlite", "vault/Races", "vault/Races/synthetic.md"]));
+    for (const name of created) expect([name, statSync(join(folder, name)).mode & 0o077]).toEqual([name, 0]);
   });
 
   describe("answers only its own clients", () => {

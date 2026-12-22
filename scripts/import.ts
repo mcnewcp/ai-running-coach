@@ -22,6 +22,9 @@ const USAGE = `Usage: npm run import -- <archive> --database <file> --documents 
   --documents <folder>   the documents folder to wipe and rebuild, created if it isn't there
   --extraction <folder>  the reviewed extraction folder, if it isn't <archive>/extraction`;
 
+// The stores it creates hold the whole Athlete Record: only this user can open them.
+process.umask(0o077);
+
 const options = readOptions();
 if (options === "help") {
   console.log(USAGE);
