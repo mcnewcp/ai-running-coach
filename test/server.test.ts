@@ -20,8 +20,16 @@ function start(settings: Record<string, string>, within: string[] = []): ChildPr
     cwd: join(import.meta.dirname, ".."),
     env: { PATH: process.env.PATH, ...settings },
     stdio: ["ignore", "pipe", "pipe"],
+    // A process group of its own, because killing bwrap alone leaves the server in it running.
+    detached: true,
   });
-  onTestFinished(() => void server.kill("SIGKILL"));
+  onTestFinished(() => {
+    try {
+      process.kill(-server.pid!, "SIGKILL");
+    } catch {
+      // It has stopped already.
+    }
+  });
   return server;
 }
 
