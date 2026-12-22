@@ -17,7 +17,8 @@ import { serve } from "../src/server";
 const temporary = mkdtempSync(join(tmpdir(), "ai-running-coach-test-"));
 
 /** Where this test file's stores are on disk. */
-export const storage = { database: join(temporary, "record.sqlite"), documents: join(temporary, "vault") };
+export const storage = { database: join(temporary, "store/record.sqlite"), documents: join(temporary, "vault") };
+mkdirSync(dirname(storage.database));
 mkdirSync(storage.documents);
 
 const db = openDatabase(storage.database);
