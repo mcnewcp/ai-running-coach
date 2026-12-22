@@ -1,7 +1,7 @@
 // The two stores the Athlete Record lives in, as the core needs them: a
 // database for the structured record and a document store for the vault. The
-// core and the import depend only on these interfaces. What implements them is
-// an adapter (src/adapters/), chosen by the entry point.
+// core and the import's logic (src/import/) depend only on these interfaces.
+// What implements them is an adapter (src/adapters/), chosen by an entry point.
 
 /** Both stores: the whole Athlete Record. */
 export type Stores = { db: Database; documents: DocumentStore };
