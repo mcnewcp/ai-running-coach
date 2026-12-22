@@ -1,12 +1,11 @@
 // The Coaching Framework (CLAUDE.md and resources/) tells the coach which MCP
 // tools to call. These tests keep it from drifting away from the tools the
 // server actually registers. vitest.config.ts reads the documents from disk
-// and passes them in as the FRAMEWORK binding.
-import { env } from "cloudflare:workers";
+// and the harness passes them on as `framework`.
 import { describe, expect, it } from "vitest";
-import { connect } from "./mcp";
+import { connect, framework } from "./mcp";
 
-const { documents, paths } = env.FRAMEWORK;
+const { documents, paths } = framework;
 
 /** Every tool name, property name and enum value the MCP server exposes. */
 async function interfaceVocabulary(): Promise<Set<string>> {

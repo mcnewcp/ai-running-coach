@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { deleteRaceResult, listPRs, logRaceResult, updateRaceResult } from "../core/race-results";
+import type { Stores } from "../core/stores";
 import { attributed, attribution, date, id, structured, text } from "./shared";
 
 /** The Race Result tools: logging, correcting and deleting Race Results, and the PRs derived from them. */
-export function registerRaceResultTools(server: McpServer, env: Env) {
-  const db = env.DB;
+export function registerRaceResultTools(server: McpServer, { db }: Stores) {
   const raceFields = {
     pace: text('The official pace, e.g. "7:48/mi"'),
     conditions: text("Weather and course conditions"),

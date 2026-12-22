@@ -5,6 +5,7 @@ import { findPlacement, findProgram, type Phase, type Program } from "./programs
 import { homeTimezone, type RunnerProfile, readRunnerProfile } from "./runner-profile";
 import { listRuns, type Run } from "./runs";
 import { listShoes, type Shoe } from "./shoes";
+import type { DocumentStore, Stores } from "./stores";
 
 // What a coaching session starts from: what day it is for the runner, and
 // everything the coach needs to know about where their training stands today.
@@ -39,8 +40,8 @@ export type CoachingContext = {
  * runner's current IANA timezone, e.g. while travelling), else in the Home
  * Timezone from the Runner Profile (ADR 0004). Fails if neither is usable.
  */
-export async function today(bucket: R2Bucket, now: Date, timezone?: string): Promise<LocalDay> {
-  return todayWith(now, timezone, () => readRunnerProfile(bucket));
+export async function today(documents: DocumentStore, now: Date, timezone?: string): Promise<LocalDay> {
+  return todayWith(now, timezone, () => readRunnerProfile(documents));
 }
 
 /**
@@ -48,19 +49,15 @@ export async function today(bucket: R2Bucket, now: Date, timezone?: string): Pro
  * as `today` does. Missing pieces (no Plan, no Runs, no Program covering
  * today) come back empty rather than failing.
  */
-export async function getCoachingContext(
-  store: { db: D1Database; bucket: R2Bucket },
-  now: Date,
-  timezone?: string,
-): Promise<CoachingContext> {
-  const { db, bucket } = store;
-  const runnerProfile = await readRunnerProfile(bucket);
+export async function getCoachingContext(stores: Stores, now: Date, timezone?: string): Promise<CoachingContext> {
+  const { db, documents } = stores;
+  const runnerProfile = await readRunnerProfile(documents);
   const day = await todayWith(now, timezone, async () => runnerProfile);
 
   const placement = await findPlacement(db, day.date);
   const program = placement && (await findProgram(db, placement.program.name));
   const phase = placement?.phase ?? null;
-  const plan = phase?.planPath ? await findDocument(bucket, phase.planPath) : null;
+  const plan = phase?.planPath ? await findDocument(documents, phase.planPath) : null;
 
   return {
     today: day,
@@ -80,12 +77,12 @@ export async function getCoachingContext(
  * as `today` does (in `timezone` if given, else the Home Timezone).
  */
 export async function checkProposedWeek(
-  store: { db: D1Database; bucket: R2Bucket },
+  stores: Stores,
   now: Date,
   proposedMiles: number,
   { week, timezone }: { week?: string; timezone?: string } = {},
 ): Promise<MileageCapCheck> {
-  return checkMileageCap(store.db, proposedMiles, week ?? (await today(store.bucket, now, timezone)).date);
+  return checkMileageCap(stores.db, proposedMiles, week ?? (await today(stores.documents, now, timezone)).date);
 }
 
 /** Like `today`, reading the Runner Profile with `profile` only if no timezone is given. */

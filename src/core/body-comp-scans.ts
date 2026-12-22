@@ -2,6 +2,7 @@ import { parseDate } from "./calendar";
 import { DomainError } from "./errors";
 import { placeDate } from "./programs";
 import { type Attributed, checkNumber, merge, notFound, optionalText } from "./records";
+import type { Database } from "./stores";
 
 // Body-comp Scans: one body-composition measurement. Only the metrics the
 // printout shows are recorded; the rest stay empty. Belongs to a Phase by its
@@ -37,7 +38,7 @@ export type BodyCompScanWrite = Attributed & { bodyCompScan: BodyCompScan };
 const COLUMNS = METRICS.map(([, column]) => column);
 
 /** Records a Body-comp Scan. Fails if no Phase covers its date or it has no metrics. */
-export async function logBodyCompScan(db: D1Database, input: BodyCompScanInput): Promise<BodyCompScanWrite> {
+export async function logBodyCompScan(db: Database, input: BodyCompScanInput): Promise<BodyCompScanWrite> {
   const empty = Object.fromEntries(METRICS.map(([field]) => [field, null])) as Record<Metric, number | null>;
   const scan = check(merge<BodyCompScan>({ id: 0, date: input.date, notes: null, ...empty }, input));
   const { program, phase } = await placeDate(db, scan.date);
@@ -53,7 +54,7 @@ export async function logBodyCompScan(db: D1Database, input: BodyCompScanInput):
 
 /** Corrects a Body-comp Scan. Fails if no Phase covers the new date. */
 export async function updateBodyCompScan(
-  db: D1Database,
+  db: Database,
   correction: BodyCompScanCorrection,
 ): Promise<BodyCompScanWrite> {
   const scan = check(merge(await loadScan(db, correction.id), correction));
@@ -69,7 +70,7 @@ export async function updateBodyCompScan(
 }
 
 /** Deletes a Body-comp Scan. Returns what was deleted. */
-export async function deleteBodyCompScan(db: D1Database, id: number): Promise<{ deleted: BodyCompScan }> {
+export async function deleteBodyCompScan(db: Database, id: number): Promise<{ deleted: BodyCompScan }> {
   const scan = await loadScan(db, id);
   await db.prepare("DELETE FROM body_comp_scans WHERE id = ?").bind(id).run();
   return { deleted: scan };
@@ -84,7 +85,7 @@ function check(scan: BodyCompScan): BodyCompScan {
   return checked;
 }
 
-async function loadScan(db: D1Database, id: number): Promise<BodyCompScan> {
+async function loadScan(db: Database, id: number): Promise<BodyCompScan> {
   const row = await db.prepare("SELECT * FROM body_comp_scans WHERE id = ?").bind(id).first<Record<string, unknown>>();
   if (!row) notFound("Body-comp Scan", id);
   const scan = { id: row.id, date: row.date, notes: row.notes } as BodyCompScan;

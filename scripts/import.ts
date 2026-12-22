@@ -18,6 +18,9 @@ import { join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { getPlatformProxy, unstable_readConfig } from "wrangler";
+import { d1Database } from "../src/adapters/d1";
+import { r2DocumentStore } from "../src/adapters/r2";
+import type { Database, DocumentStore, Stores } from "../src/core/stores";
 import {
   type ArchiveSource,
   type DocumentsReport,
@@ -58,15 +61,16 @@ const archive = folderSource(archiveDir, extractionDir);
 
 wrangler("d1", "migrations", "apply", "DB", "--local");
 const proxy = await getPlatformProxy<Env>({ remoteBindings: false });
+const stores: Stores = { db: d1Database(proxy.env.DB), documents: r2DocumentStore(proxy.env.DOCUMENTS) };
 let clean: boolean;
 try {
-  const report = await rebuildD1(proxy.env.DB);
-  const documents = await rebuildR2(proxy.env.DB, proxy.env.DOCUMENTS);
+  const report = await rebuildD1(stores.db);
+  const documents = await rebuildR2(stores);
   clean = isClean(report) && documentsClean(documents);
   if (options.remote) {
     if (clean || options.yes || (await confirm("Not everything matched. Copy to the remote D1 and R2 anyway?"))) {
-      await copyD1ToRemote(proxy.env.DB);
-      await copyR2ToRemote(proxy.env.DOCUMENTS);
+      await copyD1ToRemote(stores.db);
+      await copyR2ToRemote(stores.documents);
     } else {
       console.log("Left the remote D1 and R2 alone.");
     }
@@ -77,7 +81,7 @@ try {
 process.exit(clean ? 0 : 1);
 
 /** Step: wipe and rebuild the local D1, and print the report. */
-async function rebuildD1(db: D1Database): Promise<ImportReport> {
+async function rebuildD1(db: Database): Promise<ImportReport> {
   console.log(`Rebuilding the local D1 from ${archiveDir} (extraction: ${extractionDir})…`);
   const report = await rebuildStructuredRecord(db, archive);
   console.log(`\n${formatReport(report)}\n`);
@@ -85,9 +89,9 @@ async function rebuildD1(db: D1Database): Promise<ImportReport> {
 }
 
 /** Step: wipe and rebuild the local R2 (the vault), and print its report. Needs D1 rebuilt first. */
-async function rebuildR2(db: D1Database, bucket: R2Bucket): Promise<DocumentsReport> {
+async function rebuildR2(stores: Stores): Promise<DocumentsReport> {
   console.log("Rebuilding the local R2 (the vault)…");
-  const report = await rebuildDocuments({ db, bucket }, archive);
+  const report = await rebuildDocuments(stores, archive);
   console.log(`\n${formatDocumentsReport(report)}\n`);
   return report;
 }
@@ -97,7 +101,7 @@ async function rebuildR2(db: D1Database, bucket: R2Bucket): Promise<DocumentsRep
  * Anything else in the bucket, like Obsidian settings Remotely Save synced,
  * is left alone. It reaches the remote bucket through a remote binding.
  */
-async function copyR2ToRemote(bucket: R2Bucket): Promise<void> {
+async function copyR2ToRemote(documents: DocumentStore): Promise<void> {
   const { r2_buckets } = unstable_readConfig({ config: resolve("wrangler.jsonc") });
   const binding = r2_buckets.find((b: { binding: string }) => b.binding === "DOCUMENTS");
   if (!binding?.bucket_name) throw new Error("wrangler.jsonc has no DOCUMENTS bucket.");
@@ -113,7 +117,7 @@ async function copyR2ToRemote(bucket: R2Bucket): Promise<void> {
   );
   const remote = await getPlatformProxy<{ DOCUMENTS: R2Bucket }>({ configPath: config, persist: false });
   try {
-    await mirrorDocuments(bucket, remote.env.DOCUMENTS);
+    await mirrorDocuments(documents, r2DocumentStore(remote.env.DOCUMENTS));
   } finally {
     await remote.dispose();
   }
@@ -121,7 +125,7 @@ async function copyR2ToRemote(bucket: R2Bucket): Promise<void> {
 }
 
 /** Step: make the remote D1 an exact copy of the local one, then check its row counts. */
-async function copyD1ToRemote(db: D1Database): Promise<void> {
+async function copyD1ToRemote(db: Database): Promise<void> {
   const file = resolve(".wrangler/import/remote-d1.sql");
   mkdirSync(resolve(".wrangler/import"), { recursive: true });
   writeFileSync(file, (await dumpStatements(db)).map((statement) => `${statement};\n`).join(""));

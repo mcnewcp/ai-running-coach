@@ -3,11 +3,9 @@
 // mcp.ts: it walks the whole flow an MCP client like claude.ai does, with
 // GitHub faked and every user synthetic.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import worker from "../src/index";
 import { callTool } from "./mcp";
+import { callWorker, fetchDeployed } from "./worker";
 
 const ORIGIN = "http://localhost";
 const CLIENT_REDIRECT = "https://client.example/callback";
@@ -67,7 +65,7 @@ describe("signing in with GitHub", () => {
   it("cuts off existing tokens when a user is removed from the allowlist", async () => {
     const token = await exchangeCode(await signIn({ login: "synthetic-runner" }));
 
-    const response = await call(new Request(`${ORIGIN}/mcp`, initialize(token)), {
+    const response = await callWorker(new Request(`${ORIGIN}/mcp`, initialize(token)), {
       ALLOWED_GITHUB_USERS: "someone-else",
     });
     expect(response.status).toBe(403);
@@ -76,7 +74,7 @@ describe("signing in with GitHub", () => {
 
 describe("the deployed entry point", () => {
   it("refuses MCP requests without a token and points clients at sign-in", async () => {
-    const response = await exports.default.fetch(`${ORIGIN}/mcp`, initialize());
+    const response = await fetchDeployed(`${ORIGIN}/mcp`, initialize());
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toContain(
       `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
@@ -84,7 +82,7 @@ describe("the deployed entry point", () => {
   });
 
   it("publishes where to sign in", async () => {
-    const response = await exports.default.fetch(`${ORIGIN}/.well-known/oauth-authorization-server`);
+    const response = await fetchDeployed(`${ORIGIN}/.well-known/oauth-authorization-server`);
     const metadata = (await response.json()) as Record<string, unknown>;
     expect(metadata).toMatchObject({
       authorization_endpoint: `${ORIGIN}/authorize`,
@@ -135,7 +133,7 @@ async function walkSignIn(
   const cookies = new CookieJar();
 
   // The MCP client registers itself, then sends the browser to /authorize.
-  const registration = await call(
+  const registration = await callWorker(
     jsonRequest(`${ORIGIN}/register`, {
       client_name: "Synthetic client",
       redirect_uris: [CLIENT_REDIRECT],
@@ -160,7 +158,7 @@ async function walkSignIn(
   }).toString();
 
   // The consent page.
-  const consent = await call(new Request(authorize));
+  const consent = await callWorker(new Request(authorize));
   expect(consent.status).toBe(200);
   cookies.take(consent);
   const html = await consent.text();
@@ -169,7 +167,7 @@ async function walkSignIn(
   expect(handle).toBeTruthy();
 
   // The runner decides.
-  const decided = await call(
+  const decided = await callWorker(
     new Request(`${ORIGIN}/authorize`, {
       method: "POST",
       headers: { Cookie: cookies.header(), "Content-Type": "application/x-www-form-urlencoded" },
@@ -187,7 +185,7 @@ async function walkSignIn(
   const callback = new URL(`${ORIGIN}/callback`);
   callback.search = new URLSearchParams({ code: "synthetic-github-code", state: next.searchParams.get("state")! }).toString();
   return {
-    callback: await call(new Request(callback, { headers: { Cookie: cookies.header() } })),
+    callback: await callWorker(new Request(callback, { headers: { Cookie: cookies.header() } })),
     githubVisited: true,
     githubAuthorize: next,
     verifier,
@@ -197,7 +195,7 @@ async function walkSignIn(
 
 /** The MCP client trades its code for an access token. */
 async function exchangeCode({ redirect, verifier, clientId }: SignInResult): Promise<string> {
-  const response = await call(
+  const response = await callWorker(
     new Request(`${ORIGIN}/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -222,7 +220,7 @@ async function connectWithToken(token: string): Promise<Client> {
     fetch: (input, init) => {
       const request = new Request(input, init);
       request.headers.set("Authorization", `Bearer ${token}`);
-      return call(request);
+      return callWorker(request);
     },
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
@@ -232,20 +230,6 @@ async function connectWithToken(token: string): Promise<Client> {
 }
 
 // --- Plumbing ---
-
-/** Calls the Worker's entry point, optionally with different settings. */
-async function call(request: Request, overrides: { ALLOWED_GITHUB_USERS?: string } = {}): Promise<Response> {
-  // Real incoming requests always carry Host; the MCP handler checks it.
-  request.headers.set("Host", new URL(request.url).host);
-  const ctx = createExecutionContext();
-  const response = await worker.fetch(
-    request as Request<unknown, IncomingRequestCfProperties>,
-    { ...env, ...overrides } as Env,
-    ctx,
-  );
-  await waitOnExecutionContext(ctx);
-  return response;
-}
 
 /** Fakes GitHub's token and user endpoints, signing in as `login`. */
 function fakeGitHub(login: string, mode: "ok" | "restricted") {

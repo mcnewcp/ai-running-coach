@@ -15,9 +15,19 @@ This repo holds the **Coaching Framework** (the coaching method, which isn't abo
 A TypeScript [Cloudflare Worker](https://developers.cloudflare.com/workers/) serves the MCP tools over Streamable HTTP on `/mcp` ([ADR 0002](docs/adr/0002-cloudflare-worker-d1-r2-with-obsidian-via-remotely-save.md)). The structured Athlete Record lives in D1 (binding `DB`, schema in [`migrations/`](migrations/)) and the documents in R2 (binding `DOCUMENTS`).
 
 - [`src/core/`](src/core/): the domain core, which holds the business logic.
-- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, env)`. [`src/mcp.ts`](src/mcp.ts) composes them into the server.
+- [`src/adapters/`](src/adapters/): the core's stores on D1 and R2 (see [The stores](#the-stores)).
+- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. [`src/mcp.ts`](src/mcp.ts) composes them into the server.
 - [`src/auth/`](src/auth/): OAuth in front of `/mcp`, signing in with GitHub.
-- [`src/index.ts`](src/index.ts): the Worker entry point.
+- [`src/index.ts`](src/index.ts): the Worker entry point. It puts OAuth in front of the MCP API in [`src/worker.ts`](src/worker.ts), which gives the server its stores.
+
+### The stores
+
+The core and the import depend on two interfaces of their own, in [`src/core/stores.ts`](src/core/stores.ts), and never on what runs them. `Stores` is the pair, `{ db, documents }`.
+
+- **`Database`** holds the structured Athlete Record. It prepares SQL statements, runs a batch of them in one transaction, runs a checked `SELECT` for the `query` tool, and lists the record's tables. The core writes SQLite's SQL, so an adapter needs a SQLite database.
+- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. The store checks the condition and writes in one atomic step, and if it doesn't hold, returns a conflict with the current document. A version comes from the content, so equal content has an equal version.
+
+[`src/adapters/d1.ts`](src/adapters/d1.ts) and [`src/adapters/r2.ts`](src/adapters/r2.ts) implement them. To run on something else, write two adapters and an entry point that passes them to `createServer(stores)`. The core, the tools and the import stay as they are.
 
 ### Sign-in
 
@@ -31,7 +41,7 @@ The Worker asks GitHub for no scopes and keeps only the username. OAuth clients,
 
 Record dates are local calendar dates, and weeks run Monday–Sunday over those dates. `today` works out what day it is for the runner, and so do `get_coaching_context` and `check_mileage_cap` (when it isn't given a week). Each uses the **Home Timezone**, the `timezone` property of the Runner Profile (see [Documents](#documents)), unless the coach passes the runner's current IANA timezone, e.g. while they're travelling ([ADR 0004](docs/adr/0004-the-coach-supplies-the-runners-current-timezone.md)). `today` and `get_coaching_context` report the `timezone` they used and its `timezoneSource`: `home` or `given`. Timezone abbreviations like `CST` are rejected.
 
-If no timezone is passed and there's no Runner Profile, or its `timezone` is missing or isn't an IANA timezone, these tools fail with a message saying what to fix. They never guess the day. In the core, `today(bucket, now, timezone?)` in [`src/core/session.ts`](src/core/session.ts) does this, and `homeTimezone(profile)` in [`src/core/runner-profile.ts`](src/core/runner-profile.ts) reads the Home Timezone.
+If no timezone is passed and there's no Runner Profile, or its `timezone` is missing or isn't an IANA timezone, these tools fail with a message saying what to fix. They never guess the day. In the core, `today(documents, now, timezone?)` in [`src/core/session.ts`](src/core/session.ts) does this, and `homeTimezone(profile)` in [`src/core/runner-profile.ts`](src/core/runner-profile.ts) reads the Home Timezone.
 
 ### Starting a coaching session
 
@@ -101,7 +111,7 @@ timezone: America/Chicago
 
 The tools are `list_documents(prefix)`, `read_document(path)` and `write_document(path, content, …)`. A document path is relative, `/`-separated and ends in `.md`. Paths that would leave the vault (`..`), absolute paths, and hidden folders or files (anything starting with `.`, like Obsidian's `.obsidian/` settings) are rejected, and `list_documents` leaves out anything that isn't a document.
 
-Writes never silently overwrite the runner's edits. `read_document` returns a version (the R2 ETag), and `write_document` either updates with `expected_version`, the version it read, or creates with `create_only: true`. R2 checks that condition atomically as it writes. If it fails (the document changed or was deleted since, or already exists when creating), nothing is written and the result is a `conflict` with the current content and version, so the coach can merge and retry.
+Writes never silently overwrite the runner's edits. `read_document` returns a version (the R2 ETag), and `write_document` either updates with `expected_version`, the version it read, or creates with `create_only: true`. The document store checks that condition atomically as it writes. If it fails (the document changed or was deleted since, or already exists when creating), nothing is written and the result is a `conflict` with the current content and version, so the coach can merge and retry.
 
 ### Importing the archive
 
@@ -216,9 +226,29 @@ npm run typecheck   # check types, and that worker-configuration.d.ts is current
 
 CI runs the typecheck and the tests on every pull request.
 
-Tests have **one seam: MCP tool calls.** Each test connects a real MCP client over Streamable HTTP to the Worker's MCP handler, running in the Workers runtime through the [Workers Vitest integration](https://developers.cloudflare.com/workers/testing/vitest-integration/). D1 (with every migration applied) and R2 are local, and each test file gets its own storage. OAuth is skipped. Tests assert on tool outputs and on what later tool calls observe, never on tables or internal functions. [`test/documents.test.ts`](test/documents.test.ts) does write to the R2 bucket directly, but only to stand in for the runner's Obsidian vault, which Remotely Save syncs straight to the bucket. [`test/import-documents.test.ts`](test/import-documents.test.ts) does the same, and uses a second bucket (`REMOTE_DOCUMENTS`) to stand in for the remote one the import copies the vault to. The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord`, `rebuildDocuments`, `mirrorDocuments` and `dumpStatements`) to run it, then check the result through the tools (`query`, `phase_for_date`, `list_documents`, `read_document` and so on). Two assertions can't go through a tool, so they're named exceptions: that the import leaves non-document files like `.obsidian/app.json` in the bucket (the tools refuse hidden paths by design), read straight from R2; and that `dumpStatements` makes another D1 identical, whose SQL is run against D1 directly to stand in for `wrangler d1 execute` on the remote database (the result is still compared through `query`). Beyond that there are two exceptions. [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself. [`test/oauth.test.ts`](test/oauth.test.ts) goes through the Worker's entry point and walks the whole sign-in like an MCP client does, with GitHub faked and the synthetic allowlist from [`vitest.config.ts`](vitest.config.ts). [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. `vitest.config.ts` reads the documents from disk and passes them in as the `FRAMEWORK` binding, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
+Tests have **one seam: MCP tool calls.** Each test connects a real MCP client over Streamable HTTP to the Worker's MCP handler, running in the Workers runtime through the [Workers Vitest integration](https://developers.cloudflare.com/workers/testing/vitest-integration/). D1 (with every migration applied) and R2 are local, and each test file gets its own storage. OAuth is skipped. Tests assert on tool outputs and on what later tool calls observe, never on tables or internal functions.
 
-- [`test/mcp.ts`](test/mcp.ts) has the helpers: `connect()` returns a connected client, `callTool` returns a tool's structured output, and `callToolExpectingError` returns a tool's error message. Tests in one file share storage, so `resetDatabase()` (in `beforeEach`) empties every D1 table for tests that need a blank Athlete Record.
+**Only the harness knows the runtime.** It's the one place that imports the Workers test modules (`cloudflare:test` and `cloudflare:workers`) or touches a binding. Test files use its helpers:
+
+- [`test/mcp.ts`](test/mcp.ts) has nearly all of them:
+  - `connect()` returns a connected client, `callTool` returns a tool's structured output, and `callToolExpectingError` returns a tool's error message.
+  - Tests in one file share storage, so `resetDatabase()` and `resetDocuments()` (in `beforeEach`) empty the stores for tests that need a blank Athlete Record.
+  - `obsidian` stands in for the runner editing the vault in Obsidian: it saves, reads, deletes and lists files directly, not through the tools.
+  - `stores` is the pair of stores the tools use, for running the import into them. `remote` is the import's second document store, standing in for the remote one it copies the vault to.
+  - `appliedMigrations()`, `migrations` and `framework` cover what tests need from the database's setup and the repo's files.
+- [`test/worker.ts`](test/worker.ts) calls the Worker's entry point, with OAuth, for the sign-in tests.
+- [`test/apply-migrations.ts`](test/apply-migrations.ts) sets up each test file's database.
+
+A few tests go beyond the seam:
+
+- The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord`, `rebuildDocuments`, `mirrorDocuments` and `dumpStatements`), then check the result through the tools. Three of their checks can't go through a tool: that the import leaves non-document files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`; that `mirrorDocuments` makes the second store match, read through `obsidian` and `remote`; and that `dumpStatements` makes another database identical, whose SQL is run on `stores.db` to stand in for `wrangler d1 execute` on the remote D1 (the result is still compared through `query`).
+- [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
+- [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself.
+- [`test/oauth.test.ts`](test/oauth.test.ts) goes through the Worker's entry point and walks the whole sign-in like an MCP client does, with GitHub faked and the synthetic allowlist from [`vitest.config.ts`](vitest.config.ts).
+- [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. `vitest.config.ts` reads the documents from disk and the harness passes them on as `framework`, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
+
+Two more things to know when writing tests:
+
 - To test anything that depends on the current time, fake only the clock with `vi.useFakeTimers({ toFake: ["Date"] })` and set it with `vi.setSystemTime(...)`. The Worker runs in the same isolate as the tests, so it sees the fake clock. See [`test/today.test.ts`](test/today.test.ts).
 - All test data is synthetic. Real Athlete Record data never goes in fixtures, tests, logs or issues.
 

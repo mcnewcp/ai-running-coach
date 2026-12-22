@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { deleteStrengthSession, logStrengthSession, updateStrengthSession } from "../core/strength-sessions";
+import type { Stores } from "../core/stores";
 import { attributed, attribution, date, id, number, structured, text } from "./shared";
 
 /** The Strength Session tools: logging, correcting and deleting gym sessions, one entry per exercise. */
-export function registerStrengthSessionTools(server: McpServer, env: Env) {
-  const db = env.DB;
+export function registerStrengthSessionTools(server: McpServer, { db }: Stores) {
   const entryInput = z.object({
     pattern: text("The movement pattern, e.g. Squat, Hinge, Push, Pull, Carry, Core"),
     exercise: z.string().min(1).describe("The exercise, e.g. Goblet squat"),

@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { addShoe, DEFAULT_WARN_AT_MILES, listShoes, retireShoe, SHOE_STATUSES } from "../core/shoes";
+import type { Stores } from "../core/stores";
 import { date, structured } from "./shared";
 
 /** The Shoe tools: adding, retiring and listing pairs of running shoes. */
-export function registerShoeTools(server: McpServer, env: Env) {
-  const db = env.DB;
+export function registerShoeTools(server: McpServer, { db }: Stores) {
   server.registerTool(
     "add_shoe",
     {

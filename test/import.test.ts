@@ -1,8 +1,7 @@
-import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dumpStatements, rebuildStructuredRecord } from "../src/import";
 import { fixture } from "./archive-fixture";
-import { callTool, callToolExpectingError, connect, resetDatabase } from "./mcp";
+import { callTool, callToolExpectingError, connect, resetDatabase, stores } from "./mcp";
 
 // The import rebuilds D1 from a checkout of the private archive. These tests
 // import a synthetic archive (test/fixtures/archive) that has the archive's
@@ -12,7 +11,7 @@ import { callTool, callToolExpectingError, connect, resetDatabase } from "./mcp"
 beforeEach(resetDatabase);
 
 async function importFixture() {
-  return rebuildStructuredRecord(env.DB, fixture);
+  return rebuildStructuredRecord(stores.db, fixture);
 }
 
 /** The rows of a read-only query, through the query tool. */
@@ -279,13 +278,13 @@ describe("the structured import", () => {
         ),
       );
     const imported = await everything();
-    const statements = await dumpStatements(env.DB);
+    const statements = await dumpStatements(stores.db);
 
     // Stand in for the remote D1: one holding something else entirely.
     await resetDatabase();
     await callTool(client, "add_shoe", { id: "stray-pair" });
     // A named exception to the one seam (README, Testing): this stands in for `wrangler d1 execute` on the remote D1.
-    for (const statement of statements) await env.DB.prepare(statement).run();
+    for (const statement of statements) await stores.db.prepare(statement).run();
     expect(await everything()).toEqual(imported);
   });
 

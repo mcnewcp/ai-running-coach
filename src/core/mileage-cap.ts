@@ -1,5 +1,6 @@
 import { addDays, parseDate, type Week, weekOf } from "./calendar";
 import { DomainError } from "./errors";
+import type { Database } from "./stores";
 
 // The Mileage Cap: the guideline ceiling for a week's mileage, the previous
 // Monday–Sunday week's actual miles × 1.10. It's computed and reported, never
@@ -32,7 +33,7 @@ export type MileageCapCheck = {
  * Where the Monday–Sunday week containing `date` stands against its Mileage
  * Cap. For "this week", pass today's local date (calendar `today`).
  */
-export async function weekStanding(db: D1Database, date: string): Promise<WeekStanding> {
+export async function weekStanding(db: Database, date: string): Promise<WeekStanding> {
   const week = weekOf(parseDate(date, "week"));
   const previousStart = addDays(week.start, -7);
   const row = await db
@@ -58,7 +59,7 @@ export async function weekStanding(db: D1Database, date: string): Promise<WeekSt
  * Cap. It only answers: the warning and the runner's decision happen in
  * conversation.
  */
-export async function checkMileageCap(db: D1Database, proposedMiles: number, date: string): Promise<MileageCapCheck> {
+export async function checkMileageCap(db: Database, proposedMiles: number, date: string): Promise<MileageCapCheck> {
   if (!(proposedMiles >= 0)) {
     throw new DomainError(`proposed_week_miles can't be negative, got ${proposedMiles}.`);
   }

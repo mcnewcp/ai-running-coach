@@ -1,15 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listDocuments, readDocument, writeCondition, writeDocument } from "../core/documents";
+import type { Stores } from "../core/stores";
 import { documentSchema, structured } from "./shared";
 
 /**
- * The documents tools: the Athlete Record's markdown documents in R2 (Runner
- * Profile, Plans, Logs, race narratives), laid out as the runner's Obsidian
- * vault.
+ * The documents tools: the Athlete Record's markdown documents (Runner Profile,
+ * Plans, Logs, race narratives), laid out as the runner's Obsidian vault.
  */
-export function registerDocumentTools(server: McpServer, env: Env) {
-  const bucket = env.DOCUMENTS;
+export function registerDocumentTools(server: McpServer, { documents }: Stores) {
   const vaultLayout =
     'The vault layout: "Runner Profile.md"; "Programs/<YYYY-MM-name>/Plans/…" and ' +
     '"Programs/<YYYY-MM-name>/Logs/…"; "Races/<YYYY-MM-DD>-<race>.md"; "Resources/…".';
@@ -34,7 +33,7 @@ export function registerDocumentTools(server: McpServer, env: Env) {
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ prefix = "" }) => structured({ prefix, documents: await listDocuments(bucket, prefix) }),
+    async ({ prefix = "" }) => structured({ prefix, documents: await listDocuments(documents, prefix) }),
   );
 
   server.registerTool(
@@ -48,7 +47,7 @@ export function registerDocumentTools(server: McpServer, env: Env) {
       outputSchema: documentSchema,
       annotations: { readOnlyHint: true },
     },
-    async ({ path }) => structured(await readDocument(bucket, path)),
+    async ({ path }) => structured(await readDocument(documents, path)),
   );
 
   server.registerTool(
@@ -93,7 +92,7 @@ export function registerDocumentTools(server: McpServer, env: Env) {
     },
     async ({ path, content, create_only, expected_version }) =>
       structured(
-        await writeDocument(bucket, {
+        await writeDocument(documents, {
           path,
           content,
           condition: writeCondition({ createOnly: create_only, expectedVersion: expected_version }),
