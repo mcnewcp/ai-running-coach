@@ -18,7 +18,7 @@ A TypeScript server on Node.js serves the MCP tools over Streamable HTTP on `/mc
 - [`src/adapters/`](src/adapters/): the core's stores on SQLite and a folder (see [The stores](#the-stores)).
 - [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
 - [`src/server.ts`](src/server.ts): serves the MCP server over HTTP.
-- [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts)), opens the stores and starts serving.
+- [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts), and [`src/address.ts`](src/address.ts) for where to listen, which `coach` reads too), opens the stores and starts serving.
 - [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it.
 
 ### Running the server

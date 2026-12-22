@@ -6,6 +6,7 @@ import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { type Address, endpointAt, readAddress } from "../src/address.ts";
 
 export const DEFAULT_CONFIG_FILE = join(homedir(), ".config/ai-running-coach/coach.conf");
 
@@ -58,11 +59,6 @@ export function readServiceConfig(path: string): ServiceConfig {
   const user = required("COACH_USER");
   if (!/^[a-z_][a-z0-9_-]*$/.test(user)) throw new Problem("COACH_USER must be a user's name.");
 
-  const port = settings.COACH_PORT || "8787";
-  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
-    throw new Problem(`COACH_PORT must be a port number, not "${port}".`);
-  }
-
   const syncService = settings.COACH_SYNC_SERVICE || undefined;
   if (syncService !== undefined && !/^[\w@.-]+\.service$/.test(syncService)) {
     throw new Problem("COACH_SYNC_SERVICE must be the name of a unit, ending in .service.");
@@ -78,8 +74,7 @@ export function readServiceConfig(path: string): ServiceConfig {
     database,
     store: dirname(database),
     documents: absolute("COACH_DOCUMENTS"),
-    port: Number(port),
-    ...listening(settings.COACH_HOST || "127.0.0.1", settings.COACH_CLIENTS ?? ""),
+    ...listening(settings),
     syncService,
   };
   checkApart(config);
@@ -95,14 +90,22 @@ export function checkedPath(name: string, value: string): string {
 }
 
 /** Where the server listens and for whom. There's no sign-in, so never for everyone. */
-function listening(host: string, clientList: string): { host: string; clients: string[] } {
+function listening(settings: NodeJS.Dict<string>): Address & { clients: string[] } {
+  let address: Address;
+  try {
+    address = readAddress(settings);
+  } catch (error) {
+    throw new Problem((error as Error).message);
+  }
+  const { host, port } = address;
+  if (port === 0) throw new Problem("COACH_PORT can't be 0: that's a different port at every start.");
   if (host !== "localhost" && !isIP(host)) throw new Problem(`COACH_HOST must be an IP address or localhost, not "${host}".`);
   // As a URL writes it: every way to write "every IPv6 address" becomes [::].
-  const { hostname } = new URL(isIP(host) === 6 ? `http://[${host}]` : `http://${host}`);
+  const { hostname } = endpointAt(address);
   if (["0.0.0.0", "[::]", "[::ffff:0:0]"].includes(hostname)) {
     throw new Problem("COACH_HOST can't be every address: there's no sign-in, so name the one the coach reaches.");
   }
-  const clients = clientList.split(/[\s,]+/).filter((client) => client !== "");
+  const clients = (settings.COACH_CLIENTS ?? "").split(/[\s,]+/).filter((client) => client !== "");
   for (const client of clients) {
     const [address, prefix, ...rest] = client.split("/");
     const family = isIP(address!);
@@ -115,7 +118,7 @@ function listening(host: string, clientList: string): { host: string; clients: s
   if (!isLoopback && clients.length === 0) {
     throw new Problem(`COACH_HOST is ${host}, which only this machine could reach. Name who else may in COACH_CLIENTS.`);
   }
-  return { host, clients };
+  return { host, port, clients };
 }
 
 /** Whether `path` is `folder` or in it. */

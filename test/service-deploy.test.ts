@@ -1,12 +1,12 @@
 // Deploying the server from a git repository into a scratch folder, and going
-// back. The repository is a small one with the real `service/` folder in it.
+// back. The repository is a small one with the real `coach` command in it.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type HomeServer, homeServer } from "./home-server";
 
-const SERVICE = join(import.meta.dirname, "../service");
+const REPO = join(import.meta.dirname, "..");
 
 /** A repository to deploy from, with a first version tagged v1. */
 class Repository {
@@ -16,7 +16,8 @@ class Repository {
     this.folder = join(server.folder, "repository");
     mkdirSync(this.folder);
     this.git("init", "--quiet", "--initial-branch=main");
-    cpSync(SERVICE, join(this.folder, "service"), { recursive: true });
+    // The command, and what it shares with the server.
+    for (const path of ["service", "src/address.ts"]) cpSync(join(REPO, path), join(this.folder, path), { recursive: true });
     this.write("package.json", JSON.stringify({ name: "synthetic", version: "1.0.0", type: "module" }));
     this.write("package-lock.json", JSON.stringify({ name: "synthetic", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "synthetic", version: "1.0.0" } } }));
     this.commit("one");

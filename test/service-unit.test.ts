@@ -67,6 +67,7 @@ describe("coach unit", () => {
     ["a path that isn't absolute", () => ({ COACH_APP: "~/coach" }), /COACH_APP.*full path/],
     ["a path systemd would read as something else", ({ home }) => ({ COACH_DOCUMENTS: `${home}/50% done` }), /COACH_DOCUMENTS.*%/],
     ["a port that isn't one", () => ({ COACH_PORT: "http" }), /COACH_PORT/],
+    ["a port the system would pick", () => ({ COACH_PORT: "0" }), /COACH_PORT/],
     ["listening on every address", () => ({ COACH_HOST: "0.0.0.0", COACH_CLIENTS: "192.0.2.10" }), /COACH_HOST.*every/],
     ["listening on every IPv6 address", () => ({ COACH_HOST: "0:0::0", COACH_CLIENTS: "192.0.2.10" }), /COACH_HOST.*every/],
     ["listening beyond this machine for nobody in particular", () => ({ COACH_HOST: "192.0.2.1" }), /COACH_CLIENTS/],
