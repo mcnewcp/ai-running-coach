@@ -6,7 +6,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -15,13 +14,13 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FIXTURE_FOLDER } from "./archive-fixture";
 import { callTool, connect, storage } from "./mcp";
+import { temporaryFolder } from "./temporary-folder";
 
 type Outcome = { code: number | null; output: string; error: string };
 
@@ -39,16 +38,9 @@ function answering(answer: string, ...args: string[]): Outcome {
   return { code: status, output: stdout, error: stderr };
 }
 
-/** A temporary folder that goes when the test finishes. */
-function temporaryFolder(): string {
-  const folder = mkdtempSync(join(tmpdir(), "ai-running-coach-import-"));
-  onTestFinished(() => rmSync(folder, { recursive: true }));
-  return folder;
-}
-
 /** Stores of the test's own, and an archive it can change. */
 function scratch() {
-  const folder = temporaryFolder();
+  const folder = temporaryFolder("import");
   const archive = join(folder, "archive");
   const [database, documents] = [join(folder, "stores/record.sqlite"), join(folder, "stores/vault")];
   cpSync(FIXTURE_FOLDER, archive, { recursive: true });
@@ -95,7 +87,7 @@ describe("the import command", () => {
   });
 
   it("creates stores that aren't there, takes the extraction from its own folder, and succeeds if everything matched", async () => {
-    const folder = temporaryFolder();
+    const folder = temporaryFolder("import");
     const [archive, extraction] = [join(folder, "archive"), join(folder, "reviewed")];
     cpSync(FIXTURE_FOLDER, archive, { recursive: true });
     cpSync(join(archive, "extraction"), extraction, { recursive: true });

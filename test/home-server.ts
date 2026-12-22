@@ -3,10 +3,9 @@
 // on a real machine and CI hasn't got, systemd and sudo, are stand-ins on its
 // PATH. Their output is copied from a real systemd.
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { onTestFinished } from "vitest";
+import { temporaryFolder } from "./temporary-folder";
 
 const REPO = join(import.meta.dirname, "..");
 
@@ -14,7 +13,7 @@ type Settings = Record<string, string | undefined>;
 export type Outcome = { code: number | null; output: string };
 
 export class HomeServer {
-  readonly folder = mkdtempSync(join(tmpdir(), "ai-running-coach-home-server-"));
+  readonly folder = temporaryFolder("home-server");
   readonly home = join(this.folder, "home");
   readonly app = join(this.folder, "opt/coach");
   readonly store = join(this.home, "store");
@@ -92,8 +91,4 @@ export class HomeServer {
 }
 
 /** A home server that goes when the test finishes. */
-export function homeServer(settings?: Settings): HomeServer {
-  const server = new HomeServer(settings);
-  onTestFinished(() => rmSync(server.folder, { recursive: true, force: true }));
-  return server;
-}
+export const homeServer = (settings?: Settings): HomeServer => new HomeServer(settings);

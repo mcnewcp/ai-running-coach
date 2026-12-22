@@ -8,17 +8,14 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
   renameSync,
-  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { offSeason } from "./fixtures";
@@ -33,6 +30,7 @@ import {
   serveFolder,
   storage,
 } from "./mcp";
+import { temporaryFolder } from "./temporary-folder";
 
 beforeEach(resetDocuments);
 
@@ -58,8 +56,7 @@ const mode = (path: string) => statSync(onDisk(path)).mode & 0o777;
 
 /** A folder outside the vault, holding one file the tools must never reach. */
 function outsideFolder(): string {
-  const folder = mkdtempSync(join(tmpdir(), "ai-running-coach-outside-"));
-  onTestFinished(() => rmSync(folder, { recursive: true }));
+  const folder = temporaryFolder("outside");
   writeFileSync(join(folder, "private.md"), "synthetic secret");
   return folder;
 }
@@ -155,8 +152,7 @@ describe("a write", () => {
 
   it("that a crash cut short leaves a file that's never listed, and that the next start clears away", async () => {
     const client = await connect();
-    const crashed = mkdtempSync(join(tmpdir(), "ai-running-coach-crashed-"));
-    onTestFinished(() => rmSync(crashed, { recursive: true }));
+    const crashed = temporaryFolder("crashed");
     // The folder as a crash would leave it, with the write staged and not yet in place.
     duringNextWrite(() => cpSync(storage.documents, crashed, { recursive: true }));
     await callTool(client, "write_document", { path, content: "# Synthetic\n", create_only: true });
