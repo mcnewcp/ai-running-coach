@@ -72,7 +72,7 @@ The server creates the database at its first start and applies the migrations at
 
 This fetches the ref from `COACH_REPOSITORY`, makes a complete copy beside the running one, with its dependencies and its own Node.js, and only then makes it the current one. If anything fails, what's deployed stays as it was. Then it prints what puts the copy into effect: usually only `sudo systemctl restart ai-running-coach.service`, and the unit's installation too if the unit changed. Until then the old version keeps running, and `coach status` says so.
 
-The previous copy is kept and older ones are removed. No package's install script runs, since that would be outside the fence.
+The copy the service was running is kept as the previous one, even if you deploy more than once before restarting it, and the others are removed. No package's install script runs, since that would be outside the fence.
 
 After **changing the configuration**, run `coach unit` and the commands it prints. After **updating Node.js**, set `COACH_NODE` and deploy again.
 

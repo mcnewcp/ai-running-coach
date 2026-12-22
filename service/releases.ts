@@ -2,7 +2,7 @@
 //
 //   releases/<when>-<commit>/   a copy: the code, its dependencies and its own Node.js
 //   current -> releases/…       the one the service runs
-//   previous -> releases/…      the one before it, for going back
+//   previous -> releases/…      the one the service ran before it, for going back
 //   repository.git/             what the copies are made from
 //   coach                       this command, from the current copy
 import { spawnSync } from "node:child_process";
@@ -24,7 +24,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { Problem, type ServiceConfig } from "./config.ts";
 import { missingApp } from "./unit.ts";
-import { UNIT } from "./systemd.ts";
+import { UNIT, unitState } from "./systemd.ts";
 
 /** What a copy was made from, kept in the copy. */
 type Origin = { ref: string; commit: string; node: string };
@@ -63,6 +63,7 @@ export function deploy({ app, repository, node }: ServiceConfig, ref: string): b
   const current = release(app, "current");
   if (current?.commit === commit && current.node === version) return false;
 
+  let before: string | undefined;
   const when = new Date().toISOString().replace(/\.\d+Z$/, "Z").replaceAll(":", "");
   const folder = join(app, "releases", `${when}-${commit.slice(0, 12)}`);
   mkdirSync(folder, { recursive: true });
@@ -85,16 +86,40 @@ export function deploy({ app, repository, node }: ServiceConfig, ref: string): b
     chmodSync(join(folder, "node"), 0o755);
     const origin: Origin = { ref, commit, node: version };
     writeFileSync(join(folder, ORIGIN), `${JSON.stringify(origin, null, 2)}\n`);
+    // Only now, because the service may have been restarted meanwhile.
+    before = runningCopy(app) ?? current?.folder;
   } catch (error) {
     rmSync(folder, { recursive: true, force: true });
     throw error;
   }
 
-  if (current) point(app, "previous", current.folder);
+  if (before) point(app, "previous", before);
   point(app, "current", folder);
   writeCommand(app);
   removeOlder(app);
   return true;
+}
+
+/**
+ * The folder of the copy the service is running, or null if it's running none.
+ * It isn't always the current one: that's what the service runs from its next
+ * start. Fails if it can't be told, since a deploy could then remove it.
+ */
+function runningCopy(app: string): string | null {
+  const { MainPID: pid } = unitState(UNIT, "MainPID");
+  if (!Number(pid)) return null;
+  let folder: string;
+  try {
+    // The unit starts the server in the copy's folder.
+    folder = join(app, "releases", basename(readlinkSync(`/proc/${pid}/cwd`)));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Problem(
+      `The service is running, but which copy couldn't be told: ${(error as Error).message}. ` +
+        `Nothing was deployed. Stop it first: sudo systemctl stop ${UNIT}`,
+    );
+  }
+  return existsSync(folder) ? folder : null;
 }
 
 /** Swaps the current copy and the previous one. */
