@@ -13,7 +13,7 @@ import { registerStrengthSessionTools } from "./tools/strength-sessions";
 
 /**
  * The MCP tools. Each is a thin wrapper over the domain core, named in the
- * domain language (CONTEXT.md), and registered by its area's module in
+ * domain language (GLOSSARY.md), and registered by its area's module in
  * src/tools/.
  */
 export function createServer(env: Env): McpServer {

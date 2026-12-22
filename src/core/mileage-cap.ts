@@ -3,7 +3,7 @@ import { DomainError } from "./errors";
 
 // The Mileage Cap: the guideline ceiling for a week's mileage, the previous
 // Monday–Sunday week's actual miles × 1.10. It's computed and reported, never
-// enforced: the runner decides (CONTEXT.md).
+// enforced: the runner decides (GLOSSARY.md).
 
 const CAP_FACTOR = 1.1;
 
