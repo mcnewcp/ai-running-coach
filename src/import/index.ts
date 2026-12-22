@@ -27,7 +27,8 @@ import { type Verification, verify } from "./verify";
 // tools. It's deterministic: running it twice gives identical results.
 
 export { type ArchiveSource, folderArchive } from "./archive";
-export { type DocumentsReport, rebuildDocuments } from "./documents";
+export { applyDocuments, type DocumentsPlan, type DocumentsReport, planDocuments, rebuildDocuments } from "./documents";
+export { countRows, replaceRecord, sameRecord } from "./tables";
 
 /** A record the import couldn't write, and why. */
 export type Unresolved = { record: string; source: string; date: string; reason: string };

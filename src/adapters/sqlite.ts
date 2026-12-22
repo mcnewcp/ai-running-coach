@@ -8,16 +8,35 @@ const MIGRATIONS = join(import.meta.dirname, "../../migrations");
 /** How long to wait for another process's write to finish, e.g. an import's. */
 const BUSY_MILLISECONDS = 5000;
 
+export type ClosableDatabase = Database & { close(): void };
+
 /**
  * Opens the core's database, the SQLite file at `file`, creating it if it
  * isn't there and applying any of `migrations` it hasn't had.
  */
-export function openDatabase(file: string, migrations = MIGRATIONS): Database & { close(): void } {
+export function openDatabase(file: string, migrations = MIGRATIONS): ClosableDatabase {
   const connection = new DatabaseSync(file, { timeout: BUSY_MILLISECONDS });
   migrate(connection, migrations);
   // For the query tool, so that SQLite itself refuses a write.
   const readOnly = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MILLISECONDS });
+  return databaseOn(connection, readOnly);
+}
 
+/** A database of its own in memory, with every migration applied. It's gone once closed, and never on disk. */
+export function temporaryDatabase(): ClosableDatabase {
+  const connection = new DatabaseSync(":memory:");
+  migrate(connection, MIGRATIONS);
+  return databaseOn(connection, connection);
+}
+
+/** Opens the SQLite file at `file`, which must exist, to read only: nothing on disk changes, so it gets no migrations. */
+export function readDatabase(file: string): ClosableDatabase {
+  const connection = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MILLISECONDS });
+  return databaseOn(connection, connection);
+}
+
+/** The core's database on `connection`, with `query`'s statements on `readOnly`, which can be the same one. */
+function databaseOn(connection: DatabaseSync, readOnly: DatabaseSync): ClosableDatabase {
   return {
     prepare: (sql) => new SqliteStatement(connection, sql, []),
     async batch(statements) {
@@ -41,7 +60,7 @@ export function openDatabase(file: string, migrations = MIGRATIONS): Database & 
       return rows.map(({ name }) => name);
     },
     close() {
-      readOnly.close();
+      if (readOnly !== connection) readOnly.close();
       connection.close();
     },
   };
