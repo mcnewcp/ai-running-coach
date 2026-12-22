@@ -187,6 +187,24 @@ describe("a write", () => {
     expect(state()).toEqual(before);
   });
 
+  it("with what was read from a file that starts with a byte order mark changes nothing on disk either", async () => {
+    const client = await connect();
+    obsidian.save(path, "\uFEFF# Synthetic\n");
+    const { content, version } = await callTool(client, "read_document", { path });
+    const state = () => {
+      const { ino, mtimeNs, ctimeNs } = statSync(onDisk(path), { bigint: true });
+      return { ino, mtimeNs, ctimeNs };
+    };
+    const before = state();
+    expect(await callTool(client, "write_document", { path, content, expected_version: version })).toEqual({ status: "written", path, version });
+    expect(state()).toEqual(before);
+
+    // Nor does an update take the mark away: it's the file's, and the tools never show it.
+    await callTool(client, "write_document", { path, content: "# Changed\n", expected_version: version });
+    expect(obsidian.read(path)).toBe("\uFEFF# Changed\n");
+    expect(await callTool(client, "read_document", { path })).toMatchObject({ content: "# Changed\n" });
+  });
+
   it("creates files and folders only this user can open", async () => {
     const client = await connect();
     obsidian.save("Resources/runner.md", "# Runner\n");

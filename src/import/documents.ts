@@ -1,4 +1,4 @@
-import { checkNewPath, listDocuments, writeDocument } from "../core/documents";
+import { checkNewPath, findDocument, listDocuments, withoutByteOrderMark, writeDocument } from "../core/documents";
 import { isSameName } from "../core/document-names";
 import { DomainError } from "../core/errors";
 import { listPrograms } from "../core/programs";
@@ -106,9 +106,9 @@ export async function planDocuments(db: Database, vault: DocumentReader, archive
       problems.push(error.message);
       continue;
     }
-    const current = await vault.read(path);
+    const current = await findDocument(vault, path);
     if (current === null) plan.write.push({ path, content });
-    else if (current.content === content) plan.unchanged.push(path);
+    else if (current.content === withoutByteOrderMark(content)) plan.unchanged.push(path);
     else plan.replace.push({ path, content, version: current.version });
   }
   if (problems.length > 0) throw new DomainError(`The vault can't take these documents:\n${problems.map((line) => `  ${line}`).join("\n")}`);

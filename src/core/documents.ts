@@ -99,16 +99,28 @@ export async function readDocument(store: DocumentStore, path: string): Promise<
 }
 
 /** Reads the document at `path`, or returns null if there isn't one. */
-export async function findDocument(store: DocumentStore, path: string): Promise<Document | null> {
+export async function findDocument(store: DocumentReader, path: string): Promise<Document | null> {
   checkPath(path);
   const stored = await store.read(path);
   if (stored === null) return null;
   return { path, content: withoutByteOrderMark(stored.content), version: stored.version };
 }
 
-/** `content` without the byte order mark some editors start a file with: it isn't part of the text. */
-function withoutByteOrderMark(content: string): string {
-  return content.replace(/^\uFEFF/, "");
+/** What some editors start a file with. It isn't part of the text, so documents are read without it. */
+const BYTE_ORDER_MARK = "\uFEFF";
+
+export function withoutByteOrderMark(content: string): string {
+  return content.startsWith(BYTE_ORDER_MARK) ? content.slice(1) : content;
+}
+
+/**
+ * `content` as an update of the document at `path` stores it: with a byte order
+ * mark if the file has one. Whoever read it didn't see the mark, so writing the
+ * same content back would otherwise change the file.
+ */
+async function withItsByteOrderMark(store: DocumentStore, path: string, content: string): Promise<string> {
+  const current = await store.read(path);
+  return current?.content.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK + withoutByteOrderMark(content) : content;
 }
 
 /**
@@ -146,7 +158,9 @@ export async function writeDocument(
       `"${condition.expectedVersion}" is not a document version. Use the version returned when you read the document.`,
     );
   }
-  const result = await store.write(path, request.content, condition);
+  // If the file changes in between, the store's own check makes it a conflict.
+  const content = createOnly ? request.content : await withItsByteOrderMark(store, path, request.content);
+  const result = await store.write(path, content, condition);
   if (result.status === "written") return { status: "written", path, version: result.version };
 
   const { current } = result;

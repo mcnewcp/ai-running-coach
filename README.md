@@ -150,7 +150,7 @@ Writes never silently overwrite the runner's edits. `read_document` returns a ve
 A sync client watches the documents folder and the runner edits it from their devices, at any time. So the document store ([`src/adapters/folder.ts`](src/adapters/folder.ts)) follows these rules:
 
 - **Creating never overwrites.** If a file appears at the path at the last moment, it's a conflict and the file stays.
-- **An update replaces the whole file at once**, after reading it again straight before. If it changed, it's a conflict. Writing the content that's already there touches nothing, so there's nothing to sync.
+- **An update replaces the whole file at once**, after reading it again straight before. If it changed, it's a conflict. Writing the content that's already there touches nothing, so there's nothing to sync. That includes a file that starts with a byte order mark: the tools don't show the mark, and an update keeps it.
 - **A write is staged first**, in the hidden folder `.coach-staging/` inside the documents folder, and flushed to disk before it's put in place. A crash can leave a file there. It's never listed, and the next start removes it.
 - **Symlinks are never followed.** A path that is one or goes through one is refused, and the server won't start if the documents folder itself is one, or is missing.
 - **Only regular UTF-8 `.md` files of up to 1 MiB are documents.** Anything else is left out of listings and left alone, and reading or writing it is an error that says why.

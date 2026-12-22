@@ -141,6 +141,21 @@ describe("the import command", () => {
     expect(output).toMatch(/Documents left as they are: 10/);
   });
 
+  it("leaves a document alone that differs only by the byte order mark an editor put there", () => {
+    const { run, archive, documents, stores } = scratch();
+    run("--yes");
+    const file = join(documents, VAULT_WEEK_1);
+    writeFileSync(file, `\uFEFF${readFileSync(file, "utf8")}`);
+    const before = onDisk(stores);
+    expect(run("--yes").output).toMatch(/Nothing to change/);
+    expect(onDisk(stores)).toEqual(before);
+
+    // Or the archive's own copy has one.
+    writeFileSync(join(archive, WEEK_2), `\uFEFF${readFileSync(join(archive, WEEK_2), "utf8")}`);
+    run("--yes");
+    expect(run("--yes").output).toMatch(/Nothing to change/);
+  });
+
   it("replaces a changed document, writes a new one, removes one the archive dropped, and touches nothing else", () => {
     const { run, archive, documents } = scratch();
     run("--yes");
