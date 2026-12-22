@@ -18,7 +18,7 @@ const home = homedir();
 let holds = true;
 
 expectAllowed("write in the documents folder", write(config.documents));
-expectAllowed("write in the store", write(config.store));
+expectAllowed("write in the database's folder", write(config.databaseFolder));
 expectRefused("write beside the documents folder", write(dirname(config.documents)));
 expectRefused("write in the home directory", write(home));
 expectRefused("write in the deployed copy", write(join(config.app, "current")));
@@ -63,7 +63,7 @@ function open(file: string, flags: string): Refusal {
 
 /** Whether `folder` has anything in it but the way to the places the service is given. */
 function see(folder: string): Refusal {
-  const given = [config.app, config.file, config.store, config.documents];
+  const given = [config.app, config.file, config.databaseFolder, config.documents];
   let entries: string[];
   try {
     entries = readdirSync(folder);

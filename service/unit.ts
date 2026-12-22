@@ -5,11 +5,11 @@ import { Problem, type ServiceConfig } from "./config.ts";
 import { UNIT, unitState } from "./systemd.ts";
 
 /** Fills in the template that belongs to this copy of the code. */
-export function renderUnit({ app, file, store, documents, user, clients }: ServiceConfig): string {
+export function renderUnit({ app, file, databaseFolder, documents, user, clients }: ServiceConfig): string {
   const values: Record<string, string> = {
     APP: app,
     CONFIG: file,
-    STORE: store,
+    DATABASEFOLDER: databaseFolder,
     DOCUMENTS: documents,
     USER: user,
     CLIENTS: clients.join(" "),

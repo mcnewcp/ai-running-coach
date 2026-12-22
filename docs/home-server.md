@@ -1,6 +1,6 @@
 # The server on the home server
 
-The MCP server runs permanently on the runner's always-on machine ([ADR 0005](adr/0005-athlete-record-on-the-runners-home-server.md)), as a systemd system service. It runs a **deployed copy**, never a development checkout, behind a **fence**: of everything in the home directory, it sees only its own store, its configuration and the coach's vault folder.
+The MCP server runs permanently on the runner's always-on machine ([ADR 0005](adr/0005-athlete-record-on-the-runners-home-server.md)), as a systemd system service. It runs a **deployed copy**, never a development checkout, behind a **fence**: of everything in the home directory, it sees only its database's folder, its configuration and the coach's vault folder.
 
 `coach`, the command in [`service/`](../service/), does the work. It never changes anything as root by itself. Where root is needed it prints the command for you to run, or runs `sudo`, which asks you.
 
@@ -35,7 +35,7 @@ Everything about your machine is in one file outside the repo, `~/.config/ai-run
    $EDITOR ~/.config/ai-running-coach/coach.conf
    ```
 
-3. **Create the store**, private to you, and the folder to deploy to, which you own. Use the paths you configured:
+3. **Create the database's folder**, private to you, and the folder to deploy to, which you own. Use the paths you configured:
 
    ```sh
    install -d -m 0700 ~/.local/share/ai-running-coach
@@ -94,17 +94,17 @@ sudo rm -r /opt/ai-running-coach
 rm -r ~/.config/ai-running-coach
 ```
 
-That leaves the Athlete Record: the store (`~/.local/share/ai-running-coach`) and the coach's vault folder. Deleting the vault folder deletes it on every device, so do that from one of them, if at all.
+That leaves the Athlete Record: the database's folder (`~/.local/share/ai-running-coach`) and the coach's vault folder. Deleting the vault folder deletes it on every device, so do that from one of them, if at all.
 
 ## The fence
 
 The unit is rendered from [`service/ai-running-coach.service`](../service/ai-running-coach.service):
 
-- **Files:** home directories, `/mnt`, `/media` and `/srv` are replaced by empty read-only ones. Put back are the deployed copy and the configuration, read-only, and the store and the coach's vault folder. The rest of the system is read-only, and `/tmp` is the service's own.
+- **Files:** home directories, `/mnt`, `/media` and `/srv` are replaced by empty read-only ones. Put back are the deployed copy and the configuration, read-only, and the database's folder and the coach's vault folder. The rest of the system is read-only, and `/tmp` is the service's own.
 - **Network:** the kernel drops every packet to or from anything but this machine, and `COACH_CLIENTS` if set, whatever address the server listens on. Unix sockets are refused too, because your user may be in a group (Docker's, Incus's) whose socket is as good as root.
 - **The rest:** no privileges, no way to gain any, a filtered set of system calls and a memory limit.
 
-`coach fence` proves the file part and the Unix sockets, with a one-off unit that has the installed unit's fence. A write in the vault folder and one in the store have to work. A write beside the vault folder, elsewhere in the home directory, in the deployed copy or to the configuration has to be refused, and nothing else may be visible beside the vault folder or in the home directory. It writes only empty hidden files and removes them at once. It doesn't try the network: for that, check from another machine that nothing answers on the port.
+`coach fence` proves the file part and the Unix sockets, with a one-off unit that has the installed unit's fence. A write in the vault folder and one in the database's folder have to work. A write beside the vault folder, elsewhere in the home directory, in the deployed copy or to the configuration has to be refused, and nothing else may be visible beside the vault folder or in the home directory. It writes only empty hidden files and removes them at once. It doesn't try the network: for that, check from another machine that nothing answers on the port.
 
 systemd can skip a part of a fence it can't set up, e.g. in a container, with only a line in the journal. So run `coach fence` after installing and after changing the unit, rather than trusting the unit's text.
 

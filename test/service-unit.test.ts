@@ -25,13 +25,13 @@ describe("coach unit", () => {
     ]);
   });
 
-  it("hides the home directory but for the store and the documents folder, and the configuration to read", async () => {
+  it("hides the home directory but for the database's folder and the documents folder, and the configuration to read", async () => {
     const server = homeServer();
     await server.coach(["unit"]);
     const unit = rendered(server);
     expect(values(unit, "ProtectHome")).toEqual(["tmpfs"]);
     expect(values(unit, "ProtectSystem")).toEqual(["strict"]);
-    expect(values(unit, "BindPaths")).toEqual([`"${server.store}" "${server.documents}"`]);
+    expect(values(unit, "BindPaths")).toEqual([`"${server.databaseFolder}" "${server.documents}"`]);
     expect(values(unit, "BindReadOnlyPaths")).toEqual([`"${server.app}" "${server.configFile}"`]);
   });
 

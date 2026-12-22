@@ -23,7 +23,7 @@ export type ServiceConfig = {
   repository: string;
   database: string;
   /** The database's folder, which is all the service's own. */
-  store: string;
+  databaseFolder: string;
   documents: string;
   host: string;
   port: number;
@@ -72,7 +72,7 @@ export function readServiceConfig(path: string): ServiceConfig {
     node: absolute("COACH_NODE"),
     repository: required("COACH_REPOSITORY"),
     database,
-    store: dirname(database),
+    databaseFolder: dirname(database),
     documents: absolute("COACH_DOCUMENTS"),
     ...listening(settings),
     syncService,
@@ -125,9 +125,9 @@ function listening(settings: NodeJS.Dict<string>): Address & { clients: string[]
 const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder === "/" ? "/" : `${folder}/`);
 
 /** Fails if the places the service sees overlap, or one of them is so wide that it shows the home directory. */
-function checkApart({ app, store, documents, file }: ServiceConfig): void {
+function checkApart({ app, databaseFolder, documents, file }: ServiceConfig): void {
   const places: [string, string][] = [
-    ["COACH_DATABASE's folder", store],
+    ["COACH_DATABASE's folder", databaseFolder],
     ["COACH_DOCUMENTS", documents],
     ["COACH_APP", app],
   ];

@@ -8,7 +8,7 @@
 Description=AI Running Coach MCP server
 Documentation=https://github.com/mcnewcp/ai-running-coach/blob/main/docs/home-server.md
 After=network.target
-RequiresMountsFor="@APP@" "@STORE@" "@DOCUMENTS@"
+RequiresMountsFor="@APP@" "@DATABASEFOLDER@" "@DOCUMENTS@"
 # Never give up: the documents folder may be missing for a while, e.g. while the vault syncs afresh.
 StartLimitIntervalSec=0
 
@@ -31,11 +31,11 @@ UMask=0077
 
 # Every home directory is hidden, and so are the usual places for other disks.
 # Only these are put back: the deployed copy and the configuration, to read,
-# and the store and the coach's vault folder, to read and write.
+# and the database's folder and the coach's vault folder, to read and write.
 ProtectHome=tmpfs
 TemporaryFileSystem=/mnt:ro /media:ro /srv:ro
 BindReadOnlyPaths="@APP@" "@CONFIG@"
-BindPaths="@STORE@" "@DOCUMENTS@"
+BindPaths="@DATABASEFOLDER@" "@DOCUMENTS@"
 # The rest of the system is read-only.
 ProtectSystem=strict
 PrivateTmp=yes
