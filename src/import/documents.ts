@@ -255,26 +255,6 @@ function readPart(archive: ArchiveSource, part: Part): Excerpt | null {
 }
 
 /**
- * Makes `to`'s documents an exact copy of `from`'s: wipes them, copies every
- * document across, then checks both list the same paths and versions (equal
- * versions mean equal content). Anything in `to` that isn't a document is left
- * alone.
- */
-export async function mirrorDocuments(from: DocumentStore, to: DocumentStore): Promise<void> {
-  await wipe(to);
-  const documents = await listDocuments(from, "");
-  for (const { path } of documents) {
-    // Straight between the stores, so the content is copied exactly as stored.
-    const { content } = (await from.read(path))!;
-    await to.write(path, content, { createOnly: true });
-  }
-  const copied = await listDocuments(to, "");
-  if (JSON.stringify(copied) !== JSON.stringify(documents)) {
-    throw new Error(`The copied documents don't match: ${documents.length} documents, ${copied.length} copied.`);
-  }
-}
-
-/**
  * Deletes every document in the vault. Anything else in it, like Obsidian's
  * settings, is left alone.
  */

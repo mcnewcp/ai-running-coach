@@ -26,9 +26,8 @@ import { type Verification, verify } from "./verify";
 // record through the domain core, so the import obeys the same rules as the
 // tools. It's deterministic: running it twice gives identical results.
 
-export type { ArchiveSource } from "./archive";
-export { type DocumentsReport, mirrorDocuments, rebuildDocuments } from "./documents";
-export { dumpStatements } from "./tables";
+export { type ArchiveSource, folderArchive } from "./archive";
+export { type DocumentsReport, rebuildDocuments } from "./documents";
 
 /** A record the import couldn't write, and why. */
 export type Unresolved = { record: string; source: string; date: string; reason: string };
