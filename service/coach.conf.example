@@ -18,12 +18,12 @@ COACH_NODE=/usr/bin/node
 # Where to deploy from: this repo's URL, or the path of a checkout.
 COACH_REPOSITORY=https://github.com/mcnewcp/ai-running-coach.git
 
-# The database file. Its folder is the service's own store: give it one with
+# The database file. Its folder is all the service's own: give it one with
 # nothing else in it, private to you (mode 0700).
 COACH_DATABASE=/home/runner/.local/share/ai-running-coach/record.sqlite
 
 # The coach's folder in the vault, and never the vault itself: the service
-# sees everything in it.
+# sees everything in it. The folder itself, and not a symlink to it.
 COACH_DOCUMENTS="/home/runner/Vault/Coach"
 
 # Where the server listens. Until the coach has a VM of its own, keep it on

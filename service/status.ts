@@ -85,12 +85,12 @@ async function checkStores(config: ServiceConfig, pid: string): Promise<Check[]>
   ];
 }
 
-function checkDatabase({ database, store }: ServiceConfig): Check {
+function checkDatabase({ database, databaseFolder }: ServiceConfig): Check {
   const name = "Database";
   const mode = statSync(database, { throwIfNoEntry: false })?.mode;
   if (mode === undefined) return { name, ok: false, detail: `answers, but there's no file at ${database}` };
   if ((mode & 0o077) !== 0) {
-    return { name, ok: false, detail: `answers, but others on this machine may be able to open it: chmod 0700 '${store}' && chmod 0600 '${database}'` };
+    return { name, ok: false, detail: `answers, but others on this machine may be able to open it: chmod 0700 '${databaseFolder}' && chmod 0600 '${database}'` };
   }
   return { name, ok: true, detail: "answers, private to its user" };
 }

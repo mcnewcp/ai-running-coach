@@ -1,4 +1,4 @@
-import { checkNewPath, listDocuments, writeDocument } from "../core/documents";
+import { checkNewPath, findDocument, listDocuments, withoutByteOrderMark, writeDocument } from "../core/documents";
 import { isSameName } from "../core/document-names";
 import { DomainError } from "../core/errors";
 import { listPrograms } from "../core/programs";
@@ -106,9 +106,9 @@ export async function planDocuments(db: Database, vault: DocumentReader, archive
       problems.push(error.message);
       continue;
     }
-    const current = await vault.read(path);
+    const current = await findDocument(vault, path);
     if (current === null) plan.write.push({ path, content });
-    else if (current.content === content) plan.unchanged.push(path);
+    else if (current.content === withoutByteOrderMark(content)) plan.unchanged.push(path);
     else plan.replace.push({ path, content, version: current.version });
   }
   if (problems.length > 0) throw new DomainError(`The vault can't take these documents:\n${problems.map((line) => `  ${line}`).join("\n")}`);
@@ -127,22 +127,28 @@ function clashes(paths: string[]): string[] {
   });
 }
 
-/**
- * Makes the changes of `plan`, and no others. Fails, before the first one, if
- * a document it's about has changed since: the runner may have edited it.
- */
-export async function applyDocuments(vault: DocumentStore, plan: DocumentsPlan): Promise<DocumentsReport> {
-  const { write, replace, remove, unchanged, ...issues } = plan;
-  const pathsOf = (documents: { path: string }[]) => documents.map(({ path }) => path);
+const pathsOf = (documents: { path: string }[]): string[] => documents.map(({ path }) => path);
+
+/** Fails if a document `plan` is about has changed since it was made: the runner may have edited it. */
+export async function checkDocuments(vault: DocumentReader, { write, replace, remove }: DocumentsPlan): Promise<void> {
   const now = new Map((await listDocuments(vault, "")).map(({ path, version }) => [path, version]));
   const changed = [
     ...pathsOf([...replace, ...remove].filter(({ path, version }) => now.get(path) !== version)),
     ...pathsOf(write).filter((path) => now.has(path)),
   ];
   if (changed.length > 0) throw new DomainError(`These documents changed while the import was running: ${changed.join(", ")}.`);
+}
+
+/** Makes the changes of `plan`, and no others. Fails, before the first one, if `checkDocuments` does. */
+export async function applyDocuments(vault: DocumentStore, plan: DocumentsPlan): Promise<DocumentsReport> {
+  const { write, replace, remove, unchanged, ...issues } = plan;
+  await checkDocuments(vault, plan);
 
   // First, because a new document may differ only by case from one that goes.
-  await vault.delete(pathsOf(remove));
+  for (const { path, version } of remove) {
+    const { status } = await vault.delete(path, version);
+    if (status === "conflict") throw new DomainError(`${path} changed while the import was running, so it wasn't removed.`);
+  }
   for (const { path, content, version } of [...replace, ...write.map((document) => ({ ...document, version: null }))]) {
     const condition = version === null ? { createOnly: true as const } : { expectedVersion: version };
     const result = await writeDocument(vault, { path, content, condition });

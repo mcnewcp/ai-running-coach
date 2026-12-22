@@ -1,5 +1,5 @@
 // The installed server, seen as any MCP client on this machine sees it.
-import { isIP } from "node:net";
+import { endpointAt } from "../src/address.ts";
 import { Problem, type ServiceConfig } from "./config.ts";
 
 const TIMEOUT_MILLISECONDS = 5000;
@@ -12,8 +12,8 @@ export type InstalledServer = {
 };
 
 /** Connects to the server the configuration describes, and closes the connection when `use` is done. */
-export async function withServer<T>({ host, port }: ServiceConfig, use: (server: InstalledServer) => Promise<T>): Promise<T> {
-  const url = new URL(`http://${isIP(host) === 6 ? `[${host}]` : host}:${port}/mcp`);
+export async function withServer<T>(config: ServiceConfig, use: (server: InstalledServer) => Promise<T>): Promise<T> {
+  const url = endpointAt(config);
   // Only here, because it's a dependency: until a copy is deployed there may be none.
   const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client").catch(() => {
     throw new Problem("The MCP client isn't installed here. Use the deployed copy's coach command, or run npm ci first.");

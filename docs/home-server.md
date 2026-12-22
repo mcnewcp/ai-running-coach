@@ -1,6 +1,6 @@
 # The server on the home server
 
-The MCP server runs permanently on the runner's always-on machine ([ADR 0005](adr/0005-athlete-record-on-the-runners-home-server.md)), as a systemd system service. It runs a **deployed copy**, never a development checkout, behind a **fence**: of everything in the home directory, it sees only its own store, its configuration and the coach's vault folder.
+The MCP server runs permanently on the runner's always-on machine ([ADR 0005](adr/0005-athlete-record-on-the-runners-home-server.md)), as a systemd system service. It runs a **deployed copy**, never a development checkout, behind a **fence**: of everything in the home directory, it sees only its database's folder, its configuration and the coach's vault folder.
 
 `coach`, the command in [`service/`](../service/), does the work. It never changes anything as root by itself. Where root is needed it prints the command for you to run, or runs `sudo`, which asks you.
 
@@ -22,7 +22,7 @@ In a checkout, `coach` is `node service/cli.ts`, which needs nothing installed. 
 
 Everything about your machine is in one file outside the repo, `~/.config/ai-running-coach/coach.conf`. `--config <file>` names another. [`service/coach.conf.example`](../service/coach.conf.example) explains each setting. The server reads its own settings from the same file.
 
-`coach` refuses a configuration that would widen the fence: places that contain each other or the home directory, listening on every address, or listening beyond this machine without saying for whom.
+`coach` refuses a configuration that would widen the fence: places that contain each other or the home directory, wherever symlinks on the way lead, a vault folder that is itself a symlink, listening on every address, or listening beyond this machine without saying for whom.
 
 ## Installing
 
@@ -35,7 +35,7 @@ Everything about your machine is in one file outside the repo, `~/.config/ai-run
    $EDITOR ~/.config/ai-running-coach/coach.conf
    ```
 
-3. **Create the store**, private to you, and the folder to deploy to, which you own. Use the paths you configured:
+3. **Create the database's folder**, private to you, and the folder to deploy to, which you own. Use the paths you configured:
 
    ```sh
    install -d -m 0700 ~/.local/share/ai-running-coach
@@ -72,7 +72,7 @@ The server creates the database at its first start and applies the migrations at
 
 This fetches the ref from `COACH_REPOSITORY`, makes a complete copy beside the running one, with its dependencies and its own Node.js, and only then makes it the current one. If anything fails, what's deployed stays as it was. Then it prints what puts the copy into effect: usually only `sudo systemctl restart ai-running-coach.service`, and the unit's installation too if the unit changed. Until then the old version keeps running, and `coach status` says so.
 
-The previous copy is kept and older ones are removed. No package's install script runs, since that would be outside the fence.
+The copy the service was running is kept as the previous one, even if you deploy more than once before restarting it, and the others are removed. No package's install script runs, since that would be outside the fence.
 
 After **changing the configuration**, run `coach unit` and the commands it prints. After **updating Node.js**, set `COACH_NODE` and deploy again.
 
@@ -94,17 +94,17 @@ sudo rm -r /opt/ai-running-coach
 rm -r ~/.config/ai-running-coach
 ```
 
-That leaves the Athlete Record: the store (`~/.local/share/ai-running-coach`) and the coach's vault folder. Deleting the vault folder deletes it on every device, so do that from one of them, if at all.
+That leaves the Athlete Record: the database's folder (`~/.local/share/ai-running-coach`) and the coach's vault folder. Deleting the vault folder deletes it on every device, so do that from one of them, if at all.
 
 ## The fence
 
 The unit is rendered from [`service/ai-running-coach.service`](../service/ai-running-coach.service):
 
-- **Files:** home directories, `/mnt`, `/media` and `/srv` are replaced by empty read-only ones. Put back are the deployed copy and the configuration, read-only, and the store and the coach's vault folder. The rest of the system is read-only, and `/tmp` is the service's own.
+- **Files:** home directories, `/mnt`, `/media` and `/srv` are replaced by empty read-only ones. Put back are the deployed copy and the configuration, read-only, and the database's folder and the coach's vault folder. The rest of the system is read-only, and `/tmp` is the service's own. systemd follows a symlink when it puts a folder back, and the server can't tell from the inside, so the unit checks from the outside, before every start, that the vault folder isn't one.
 - **Network:** the kernel drops every packet to or from anything but this machine, and `COACH_CLIENTS` if set, whatever address the server listens on. Unix sockets are refused too, because your user may be in a group (Docker's, Incus's) whose socket is as good as root.
 - **The rest:** no privileges, no way to gain any, a filtered set of system calls and a memory limit.
 
-`coach fence` proves the file part and the Unix sockets, with a one-off unit that has the installed unit's fence. A write in the vault folder and one in the store have to work. A write beside the vault folder, elsewhere in the home directory, in the deployed copy or to the configuration has to be refused, and nothing else may be visible beside the vault folder or in the home directory. It writes only empty hidden files and removes them at once. It doesn't try the network: for that, check from another machine that nothing answers on the port.
+`coach fence` proves the file part and the Unix sockets, with a one-off unit that has the installed unit's fence. A write in the vault folder and one in the database's folder have to work. A write beside the vault folder, elsewhere in the home directory, in the deployed copy or to the configuration has to be refused, and nothing else may be visible beside the vault folder or in the home directory. It writes only empty hidden files and removes them at once. It doesn't try the network: for that, check from another machine that nothing answers on the port.
 
 systemd can skip a part of a fence it can't set up, e.g. in a container, with only a line in the journal. So run `coach fence` after installing and after changing the unit, rather than trusting the unit's text.
 
@@ -122,12 +122,12 @@ sudo systemctl start ai-running-coach.service
 
 - `<script>` is a path in the deployed copy, like `scripts/import.ts`. It runs as the server does: the same user, fence, Node.js, working folder and environment, with the configuration's settings in it.
 - `--read <path>` shows it something else, read-only, such as a checkout of the archive in your home directory. Give full paths, there and in the arguments.
-- It refuses while the service is running or about to restart. Its output comes to your terminal and its exit code is passed on.
+- It refuses while the service is running or about to restart. If the service is started meanwhile, it fails to start for as long as an import runs, because the import has the stores locked, and keeps trying. Its output comes to your terminal and its exit code is passed on.
 - `--print` prints the command instead, to read before running it.
 
 ## Importing the archive
 
-The final import (#16) makes the real database and the coach's vault folder hold what the private archive does ([README](../README.md#importing-the-archive)). It runs under the fence, while the service is stopped, so nothing else on this machine writes to them.
+The final import (#16) makes the real database and the coach's vault folder hold what the private archive does ([README](../README.md#importing-the-archive)). It runs under the fence, while the service is stopped, so nothing else on this machine writes to them. The import also locks them, so the service can't start in the middle of it.
 
 **It replaces everything recorded since the last import**, so don't run it again once you coach with the new system.
 
@@ -168,6 +168,8 @@ If the import says a document changed while it was running, an edit arrived by s
 Start with `coach status`, then `journalctl -u ai-running-coach.service`.
 
 - **`status=226/NAMESPACE`:** a path in the configuration isn't there, most often the vault folder. The service keeps trying, up to 5 minutes apart. To try at once, restart it.
+- **`ExecStartPre` failed with `status=1/FAILURE`:** the vault folder is a symlink. It has to be the folder itself: put a real folder there, or change `COACH_DOCUMENTS`.
+- **"in use by another process":** a one-off command like the import has the stores. The service starts once that's done, or restart it then. The lock is on `<COACH_DATABASE>.lock` and goes when the process does, so there's nothing to delete.
 - **The server hangs:** an endless `query` freezes it. Restart it.
 
 ## Living with the vault's sync

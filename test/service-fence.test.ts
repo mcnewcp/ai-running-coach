@@ -2,7 +2,7 @@
 // systemd's own part of the fence needs root, so it's only proven on the
 // runner's machine (docs/home-server.md). Here: what systemd is asked for, and
 // that the proof fails when there's no fence.
-import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type HomeServer, homeServer } from "./home-server";
@@ -28,7 +28,7 @@ describe("coach run", () => {
     expect(sudo[0]).toBe("systemd-run");
     expect(sudo).toContain("--property=User=runner");
     expect(sudo).toContain("--property=ProtectHome=tmpfs");
-    expect(sudo).toContain(`--property=BindPaths="${server.store}" "${server.documents}"`);
+    expect(sudo).toContain(`--property=BindPaths="${server.databaseFolder}" "${server.documents}"`);
     expect(sudo).toContain("--property=CapabilityBoundingSet=");
     expect(sudo.filter((argument) => argument.startsWith("--property=SystemCallFilter="))).toHaveLength(2);
     expect(sudo.join("\n")).not.toMatch(/ExecStart|Restart/);
@@ -77,10 +77,21 @@ describe("coach run", () => {
     await install(server, { ActiveState: "active" });
     const { code, output } = await server.coach(["fence", "--print"]);
     expect(output).toMatch(/^sudo systemd-run /);
-    expect(output).toContain(`'--property=BindPaths="${server.store}" "${server.documents}"'`);
+    expect(output).toContain(`'--property=BindPaths="${server.databaseFolder}" "${server.documents}"'`);
     expect(code).toBe(0);
     expect(() => server.lastSudo()).toThrow();
   });
+});
+
+it.each([["fence"], ["run", "--", "scripts/import.ts"]])("coach %s refuses a documents folder that has become a symlink", async (...command) => {
+  const server = homeServer();
+  await install(server);
+  renameSync(server.documents, join(server.vault, "Elsewhere"));
+  symlinkSync("Elsewhere", server.documents);
+  const { code, output } = await server.coach(command);
+  expect(output).toMatch(/COACH_DOCUMENTS.*symlink/);
+  expect(code).toBe(1);
+  expect(() => server.lastSudo()).toThrow();
 });
 
 describe("coach fence", () => {
@@ -100,7 +111,7 @@ describe("coach fence", () => {
     const { code, output } = await server.run(probe);
     expect(code).toBe(1);
     expect(output).toMatch(/✓ write in the documents folder/);
-    expect(output).toMatch(/✓ write in the store/);
+    expect(output).toMatch(/✓ write in the database's folder/);
     expect(output).toMatch(/✗ write beside the documents folder/);
     expect(output).toMatch(/✗ write in the home directory/);
     expect(output).toMatch(/✗ write in the deployed copy/);
@@ -108,7 +119,7 @@ describe("coach fence", () => {
     expect(output).toMatch(/✗ see anything else in the home directory/);
     expect(output).toMatch(/✗ open a Unix socket/);
     expect(output).not.toContain("private.md");
-    for (const folder of [server.documents, server.store, join(server.app, "current")]) expect(readdirSync(folder)).toEqual([]);
+    for (const folder of [server.documents, server.databaseFolder, join(server.app, "current")]) expect(readdirSync(folder)).toEqual([]);
     expect(readdirSync(server.vault).sort()).toEqual(["Coach Folder", "private.md"]);
   });
 });

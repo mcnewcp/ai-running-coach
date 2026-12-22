@@ -1,7 +1,7 @@
 // The two stores the Athlete Record lives in, as the core needs them: a
 // database for the structured record and a document store for the vault. The
-// core and the import depend only on these interfaces. What implements them is
-// an adapter (src/adapters/), chosen by the entry point.
+// core and the import's logic (src/import/) depend only on these interfaces.
+// What implements them is an adapter (src/adapters/), chosen by an entry point.
 
 /** Both stores: the whole Athlete Record. */
 export type Stores = { db: Database; documents: DocumentStore };
@@ -72,6 +72,9 @@ export type StoreWriteResult =
       current: StoredDocument | null;
     };
 
+/** What a delete did: made sure there's no file, or nothing because the file wasn't at the expected version. */
+export type StoreDeleteResult = { status: "deleted" } | { status: "conflict"; current: StoredDocument };
+
 /**
  * The runner's vault: text files by path, relative to the vault and separated
  * by `/`. The runner edits the same files in Obsidian at any time.
@@ -94,8 +97,12 @@ export interface DocumentStore extends DocumentReader {
    * case from one that's there (`isSameName`).
    */
   write(path: string, content: string, condition: WriteCondition): Promise<StoreWriteResult>;
-  /** Deletes the files at `paths`, however many. A path with no file is fine. */
-  delete(paths: string[]): Promise<void>;
+  /**
+   * Deletes the file at `path` if it's still at `expectedVersion`, checked as
+   * late as the storage allows, else deletes nothing and returns the conflict.
+   * No file at `path` is fine: it's gone already.
+   */
+  delete(path: string, expectedVersion: string): Promise<StoreDeleteResult>;
 }
 
 /** The part of a document store that changes nothing. */

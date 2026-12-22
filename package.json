@@ -11,8 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc",
-    "import": "tsx scripts/import.ts",
-    "service": "node service/cli.ts"
+    "import": "tsx scripts/import.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.6.0",

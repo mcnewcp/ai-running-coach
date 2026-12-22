@@ -1,12 +1,15 @@
 // The `npm run import` command, run as a process of its own over the
-// synthetic archive, into this file's stores.
-import { spawnSync } from "node:child_process";
+// synthetic archive, into this file's stores or a test's own. What's in them is
+// checked through the tools, on a server started over them. What isn't, because
+// no tool shows it, is a named exception to the one seam (README, Testing):
+// whether anything on disk changed, and a trigger that makes the database fail.
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -15,13 +18,13 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { FIXTURE_FOLDER } from "./archive-fixture";
-import { callTool, connect, storage } from "./mcp";
+import { callTool, connect, storage, withServerOn } from "./mcp";
+import { temporaryFolder } from "./temporary-folder";
 
 type Outcome = { code: number | null; output: string; error: string };
 
@@ -39,16 +42,28 @@ function answering(answer: string, ...args: string[]): Outcome {
   return { code: status, output: stdout, error: stderr };
 }
 
-/** A temporary folder that goes when the test finishes. */
-function temporaryFolder(): string {
-  const folder = mkdtempSync(join(tmpdir(), "ai-running-coach-import-"));
-  onTestFinished(() => rmSync(folder, { recursive: true }));
-  return folder;
+/** Runs the import, and `meanwhile` once it asks whether to go ahead. Then says yes. */
+async function whileItAsks(meanwhile: () => unknown, ...args: string[]): Promise<Outcome> {
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/import.ts", ...args], { cwd: join(import.meta.dirname, "..") });
+  const said = { output: "", error: "" };
+  child.stderr.on("data", (chunk) => (said.error += String(chunk)));
+  const asked = new Promise<void>((resolve) => {
+    child.stdout.on("data", (chunk) => {
+      said.output += String(chunk);
+      if (said.output.includes("Go ahead?")) resolve();
+    });
+  });
+  const closed = once(child, "close") as Promise<[number | null]>;
+  await Promise.race([asked, closed]);
+  await meanwhile();
+  child.stdin.end("y\n");
+  const [code] = await closed;
+  return { code, ...said };
 }
 
 /** Stores of the test's own, and an archive it can change. */
 function scratch() {
-  const folder = temporaryFolder();
+  const folder = temporaryFolder("import");
   const archive = join(folder, "archive");
   const [database, documents] = [join(folder, "stores/record.sqlite"), join(folder, "stores/vault")];
   cpSync(FIXTURE_FOLDER, archive, { recursive: true });
@@ -59,6 +74,7 @@ function scratch() {
     documents,
     run: (...args: string[]) => runImport(archive, "--database", database, "--documents", documents, ...args),
     answer: (answer: string) => answering(answer, archive, "--database", database, "--documents", documents),
+    whileItAsks: (meanwhile: () => unknown) => whileItAsks(meanwhile, archive, "--database", database, "--documents", documents),
   };
 }
 
@@ -95,7 +111,7 @@ describe("the import command", () => {
   });
 
   it("creates stores that aren't there, takes the extraction from its own folder, and succeeds if everything matched", async () => {
-    const folder = temporaryFolder();
+    const folder = temporaryFolder("import");
     const [archive, extraction] = [join(folder, "archive"), join(folder, "reviewed")];
     cpSync(FIXTURE_FOLDER, archive, { recursive: true });
     cpSync(join(archive, "extraction"), extraction, { recursive: true });
@@ -126,6 +142,21 @@ describe("the import command", () => {
     const { output } = run("--yes");
     expect(onDisk(stores)).toEqual(before);
     expect(output).toMatch(/Documents left as they are: 10/);
+  });
+
+  it("leaves a document alone that differs only by the byte order mark an editor put there", () => {
+    const { run, archive, documents, stores } = scratch();
+    run("--yes");
+    const file = join(documents, VAULT_WEEK_1);
+    writeFileSync(file, `\uFEFF${readFileSync(file, "utf8")}`);
+    const before = onDisk(stores);
+    expect(run("--yes").output).toMatch(/Nothing to change/);
+    expect(onDisk(stores)).toEqual(before);
+
+    // Or the archive's own copy has one.
+    writeFileSync(join(archive, WEEK_2), `\uFEFF${readFileSync(join(archive, WEEK_2), "utf8")}`);
+    run("--yes");
+    expect(run("--yes").output).toMatch(/Nothing to change/);
   });
 
   it("replaces a changed document, writes a new one, removes one the archive dropped, and touches nothing else", () => {
@@ -206,6 +237,65 @@ describe("the import command", () => {
     expect(existsSync(join(documents, VAULT_WEEK_2))).toBe(false);
   });
 
+  it.each<[string, (documents: string) => void]>([
+    ["edits a document it would replace", (documents) => writeFileSync(join(documents, VAULT_WEEK_1), "# Edited since\n")],
+    ["edits a document it would remove", (documents) => writeFileSync(join(documents, VAULT_WEEK_2), "# Edited since\n")],
+  ])("changes neither store when the runner %s while it asks", async (_, edit) => {
+    const { run, whileItAsks, archive, documents, stores } = scratch();
+    run("--yes");
+    writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
+    rmSync(join(archive, WEEK_2));
+    writeFileSync(join(archive, "data/runs.csv"), readFileSync(join(archive, "data/runs.csv"), "utf8").replace(/^2031-01-23.*\n/m, ""));
+    let before = {};
+    const { code, output, error } = await whileItAsks(() => {
+      edit(documents);
+      before = onDisk(stores);
+    });
+    expect(output).toMatch(/The database .*replaced whole/);
+    expect(error).toMatch(/changed while the import was running/);
+    expect(error).toMatch(/hold what they held before/);
+    expect(onDisk(stores)).toEqual(before);
+    expect(code).toBe(1);
+  });
+
+  /** Runs the server's entry point over the stores until it stops, and returns what it says. */
+  const serverOver = ({ database, documents }: { database: string; documents: string }) =>
+    spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {
+      cwd: join(import.meta.dirname, ".."),
+      env: { PATH: process.env.PATH, COACH_DATABASE: database, COACH_DOCUMENTS: documents, COACH_PORT: "0" },
+      encoding: "utf8",
+      timeout: 10_000,
+    }).stderr;
+
+  it("keeps the server from starting until it's done", async () => {
+    const at = scratch();
+    at.run("--yes");
+    writeFileSync(join(at.archive, WEEK_1), "# Week 1, revised\n");
+    let said = "";
+    const { output } = await at.whileItAsks(() => (said = serverOver(at)));
+    expect(said).toMatch(/didn't start.*in use/);
+    expect(output).toMatch(/Documents replaced: 1\n/);
+  });
+
+  it("changes nothing while the server is running, but can still do a dry run", async () => {
+    const { run, archive, database, documents, stores } = scratch();
+    run("--yes");
+    writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
+    const server = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
+      cwd: join(import.meta.dirname, ".."),
+      env: { PATH: process.env.PATH, COACH_DATABASE: database, COACH_DOCUMENTS: documents, COACH_PORT: "0" },
+    });
+    onTestFinished(() => void server.kill("SIGKILL"));
+    await once(server.stdout, "data");
+    const before = onDisk(stores);
+    const { code, error } = run("--yes");
+    expect(error).toMatch(/in use/);
+    expect(error).toMatch(/Nothing was changed\./);
+    expect(code).toBe(1);
+    expect(run("--dry-run").output).toMatch(/Documents to replace: 1\n/);
+    expect(onDisk(stores)).toEqual(before);
+  });
+
   it("asks nothing when there's nothing to change", () => {
     const { run } = scratch();
     run("--yes");
@@ -215,38 +305,48 @@ describe("the import command", () => {
   });
 
   it("says how many records it will replace, when the database has others than the archive", async () => {
-    const { run, database } = scratch();
+    const { run, ...at } = scratch();
+    const shoes = () =>
+      withServerOn(at, async (client) => {
+        const { shoes } = await callTool(client, "list_shoes", { includeRetired: true });
+        return (shoes as { id: string }[]).map(({ id }) => id);
+      });
     run("--yes");
-    const db = new DatabaseSync(database);
-    db.exec("INSERT INTO shoes (id, status, warn_at_miles) VALUES ('racer-red', 'active', 300)");
-    const shoes = () => db.prepare("SELECT id FROM shoes ORDER BY id").all().map(({ id }) => id);
-    expect(shoes()).toContain("racer-red");
-    const before = shoes().length;
+    const imported = await shoes();
+    await withServerOn(at, (client) => callTool(client, "add_shoe", { id: "racer-red" }));
+    expect(await shoes()).toEqual([...imported, "racer-red"].sort());
+
     const { output } = run();
-    expect(output).toMatch(new RegExp(`shoes +${before} -> ${before - 1}\\n`));
+    expect(output).toMatch(new RegExp(`shoes +${imported.length + 1} -> ${imported.length}\\n`));
     run("--yes");
-    expect(shoes()).not.toContain("racer-red");
-    expect(shoes()).toHaveLength(before - 1);
-    db.close();
+    expect(await shoes()).toEqual(imported);
   });
 
-  it("leaves the whole old record, and the vault, if the database can't be rebuilt", () => {
-    const { run, archive, stores, database } = scratch();
+  it("leaves the whole old record, and the vault, if the database can't be rebuilt", async () => {
+    const { run, archive, stores, ...at } = scratch();
     run("--yes");
-    const db = new DatabaseSync(database);
+    const db = new DatabaseSync(at.database);
     // Fails near the end, after most of the new record is in.
     db.exec("CREATE TRIGGER synthetic_failure BEFORE INSERT ON race_results BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END");
-    db.exec("DELETE FROM check_ins");
-    const record = () => ["runs", "check_ins", "race_results", "programs"].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
-    const before = record();
+    db.close();
+    /** What the record holds, table by table, as the tools show it. */
+    const record = () =>
+      withServerOn(at, (client) =>
+        Promise.all(["runs", "check_ins", "race_results", "programs"].map((table) => callTool(client, "query", { sql: `SELECT * FROM ${table}` }))),
+      );
+    // One record less than the archive has, so there's something to rebuild.
+    await withServerOn(at, async (client) => {
+      const { rows } = await callTool(client, "query", { sql: "SELECT MIN(date) FROM check_ins" });
+      await callTool(client, "delete_check_in", { date: (rows as string[][])[0]![0] });
+    });
+    const before = await record();
     const vault = onDisk(join(stores, "vault"));
     writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
     const { code, error } = run("--yes");
     expect(code).toBe(1);
     expect(error).toMatch(/synthetic failure/);
-    expect(record()).toEqual(before);
     expect(onDisk(join(stores, "vault"))).toEqual(vault);
-    db.close();
+    expect(await record()).toEqual(before);
   });
 
   it.each<[string, (at: { archive: string; documents: string }) => void, RegExp[]]>([

@@ -1,5 +1,6 @@
 // The system service's unit, rendered from a configuration file.
-import { copyFileSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { homeServer, type HomeServer } from "./home-server";
@@ -25,13 +26,13 @@ describe("coach unit", () => {
     ]);
   });
 
-  it("hides the home directory but for the store and the documents folder, and the configuration to read", async () => {
+  it("hides the home directory but for the database's folder and the documents folder, and the configuration to read", async () => {
     const server = homeServer();
     await server.coach(["unit"]);
     const unit = rendered(server);
     expect(values(unit, "ProtectHome")).toEqual(["tmpfs"]);
     expect(values(unit, "ProtectSystem")).toEqual(["strict"]);
-    expect(values(unit, "BindPaths")).toEqual([`"${server.store}" "${server.documents}"`]);
+    expect(values(unit, "BindPaths")).toEqual([`"${server.databaseFolder}" "${server.documents}"`]);
     expect(values(unit, "BindReadOnlyPaths")).toEqual([`"${server.app}" "${server.configFile}"`]);
   });
 
@@ -43,7 +44,19 @@ describe("coach unit", () => {
 
     server.configure({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "192.0.2.10 192.0.2.16/28" });
     await server.coach(["unit"]);
-    expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost 192.0.2.10 192.0.2.16/28"]);
+    expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost 192.0.2.1 192.0.2.10 192.0.2.16/28"]);
+  });
+
+  it("lets this machine in at the address the server listens on, which isn't loopback", async () => {
+    const server = homeServer({ COACH_HOST: "2001:db8::1", COACH_CLIENTS: "2001:db8::10" });
+    await server.coach(["unit"]);
+    expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost 2001:db8::1 2001:db8::10"]);
+
+    for (const COACH_HOST of ["127.0.0.2", "::1", "localhost"]) {
+      server.configure({ COACH_HOST });
+      await server.coach(["unit"]);
+      expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost"]);
+    }
   });
 
   it("says how to install it, until the installed one is the same", async () => {
@@ -67,10 +80,13 @@ describe("coach unit", () => {
     ["a path that isn't absolute", () => ({ COACH_APP: "~/coach" }), /COACH_APP.*full path/],
     ["a path systemd would read as something else", ({ home }) => ({ COACH_DOCUMENTS: `${home}/50% done` }), /COACH_DOCUMENTS.*%/],
     ["a port that isn't one", () => ({ COACH_PORT: "http" }), /COACH_PORT/],
+    ["a port the system would pick", () => ({ COACH_PORT: "0" }), /COACH_PORT/],
     ["listening on every address", () => ({ COACH_HOST: "0.0.0.0", COACH_CLIENTS: "192.0.2.10" }), /COACH_HOST.*every/],
     ["listening on every IPv6 address", () => ({ COACH_HOST: "0:0::0", COACH_CLIENTS: "192.0.2.10" }), /COACH_HOST.*every/],
     ["listening beyond this machine for nobody in particular", () => ({ COACH_HOST: "192.0.2.1" }), /COACH_CLIENTS/],
     ["letting everyone in", () => ({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "0.0.0.0/0" }), /COACH_CLIENTS/],
+    ["an address with a zone, which systemd would read as something else", () => ({ COACH_HOST: "fe80::1%eth0", COACH_CLIENTS: "192.0.2.10" }), /^COACH_HOST.*%/],
+    ["a client's address with a zone", () => ({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "fe80::1%eth0" }), /^COACH_CLIENTS.*%/],
     ["a database straight in the home directory", ({ home }) => ({ COACH_DATABASE: `${home}/record.sqlite` }), /COACH_DATABASE.*home/],
     ["a database in the documents folder", ({ documents }) => ({ COACH_DATABASE: `${documents}/db/record.sqlite` }), /COACH_DATABASE.*COACH_DOCUMENTS/],
     ["a user that isn't a name", () => ({ COACH_USER: "robin\nExecStartPre=/bin/true" }), /COACH_USER/],
@@ -81,6 +97,78 @@ describe("coach unit", () => {
     const { code, output } = await server.coach(["unit"]);
     expect(output).toMatch(message);
     expect(code).toBe(1);
+  });
+
+  const linked: [string, (server: HomeServer) => void, RegExp][] = [
+    [
+      "a documents folder that's a symlink, which systemd would follow",
+      ({ documents, vault }) => {
+        renameSync(documents, join(vault, "Elsewhere"));
+        symlinkSync("Elsewhere", documents);
+      },
+      /COACH_DOCUMENTS.*symlink/,
+    ],
+    [
+      "a documents folder that's a symlink to nothing",
+      ({ documents, vault }) => {
+        renameSync(documents, join(vault, "Elsewhere"));
+        symlinkSync("Nowhere", documents);
+      },
+      /COACH_DOCUMENTS.*symlink/,
+    ],
+    [
+      "a documents folder that's really the home directory, through a symlink on the way",
+      (server) => {
+        symlinkSync("..", join(server.home, "up"));
+        server.configure({ COACH_DOCUMENTS: join(server.home, "up/home") });
+      },
+      /COACH_DOCUMENTS.*home directory/,
+    ],
+    [
+      "a database that's really in the documents folder",
+      ({ databaseFolder, documents }) => {
+        renameSync(databaseFolder, join(documents, "database"));
+        symlinkSync(join(documents, "database"), databaseFolder);
+      },
+      /COACH_DATABASE.*COACH_DOCUMENTS/,
+    ],
+    [
+      "a documents folder that isn't there yet, in what's really the database's folder",
+      (server) => {
+        symlinkSync(server.databaseFolder, join(server.home, "link"));
+        server.configure({ COACH_DOCUMENTS: join(server.home, "link/new/Coach") });
+      },
+      /COACH_DOCUMENTS.*COACH_DATABASE/,
+    ],
+  ];
+  it.each(linked)("refuses %s", async (_, link, message) => {
+    const server = homeServer();
+    link(server);
+    const { code, output } = await server.coach(["unit"]);
+    expect(output).toMatch(message);
+    expect(code).toBe(1);
+  });
+
+  it("accepts places reached through a symlink, when they're apart", async () => {
+    const server = homeServer();
+    symlinkSync(server.vault, join(server.home, "link"));
+    server.configure({ COACH_DOCUMENTS: join(server.home, "link/Coach Folder") });
+    expect((await server.coach(["unit"])).code).toBe(0);
+  });
+
+  it("checks outside the fence, before every start, that the documents folder isn't a symlink", async () => {
+    const server = homeServer();
+    await server.coach(["unit"]);
+    // The + is what puts it outside the fence, where systemd hasn't followed the symlink yet.
+    const [check, ...others] = values(rendered(server), "ExecStartPre");
+    expect(others).toEqual([]);
+    expect(check).toMatch(/^\+\//);
+    // What it runs, with systemd's quoting, which a shell reads the same way here.
+    const passes = () => spawnSync("sh", ["-c", check!.slice(1)]).status === 0;
+    expect(passes()).toBe(true);
+    renameSync(server.documents, join(server.vault, "Elsewhere"));
+    symlinkSync("Elsewhere", server.documents);
+    expect(passes()).toBe(false);
   });
 
   it("refuses to run without a configuration file, saying where it should be", async () => {

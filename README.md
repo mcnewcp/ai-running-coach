@@ -18,7 +18,7 @@ A TypeScript server on Node.js serves the MCP tools over Streamable HTTP on `/mc
 - [`src/adapters/`](src/adapters/): the core's stores on SQLite and a folder (see [The stores](#the-stores)).
 - [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
 - [`src/server.ts`](src/server.ts): serves the MCP server over HTTP.
-- [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts)), opens the stores and starts serving.
+- [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts), and [`src/address.ts`](src/address.ts) for where to listen, which `coach` reads too), opens the stores and starts serving.
 - [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it.
 
 ### Running the server
@@ -52,7 +52,7 @@ EOF
 npm run import -- test/fixtures/archive --database .local/record.sqlite --documents .local/vault --yes   # optional: a synthetic runner
 ```
 
-When it starts, the server applies any migration in [`migrations/`](migrations/) the database hasn't had, and won't start if one fails. On `SIGTERM` or `SIGINT` it finishes the requests it's serving, closes the database and stops.
+When it starts, the server applies any migration in [`migrations/`](migrations/) the database hasn't had, and won't start if one fails. On `SIGTERM` or `SIGINT` it finishes the requests it's serving, closes the database and stops. It won't start while another server or an import uses the same database (see [Sharing the vault](#sharing-the-vault)).
 
 **There's no sign-in.** Whoever can reach the server's address can read and change the whole Athlete Record, so never publish it to the internet, and only listen beyond `127.0.0.1` on a private network whose every machine may use it. So that a web page the runner has open can't reach it either, the server refuses a request whose `Origin` is a web page from anywhere but `localhost`, or whose `Host` is anything but `localhost`, an IP address or `COACH_HOST`.
 
@@ -60,12 +60,15 @@ To connect Claude Code on the same machine, run `claude mcp add --transport http
 
 ### The stores
 
-The core and the import depend on two interfaces of their own, in [`src/core/stores.ts`](src/core/stores.ts), and never on what runs them. `Stores` is the pair, `{ db, documents }`.
+The core and the import's logic ([`src/import/`](src/import/)) depend on interfaces of their own, in [`src/core/stores.ts`](src/core/stores.ts), and never on what runs them. `Stores` is the pair, `{ db, documents }`.
 
 - **`Database`** holds the structured Athlete Record. It prepares SQL statements, runs a batch of them in one transaction, runs a checked `SELECT` for the `query` tool, and lists the record's tables. The core writes SQLite's SQL, so an adapter needs a SQLite database.
-- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. If it doesn't hold, the store writes nothing and returns a conflict with the current document. A version comes from the content, so equal content has an equal version.
+- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. If it doesn't hold, the store writes nothing and returns a conflict with the current document. A delete carries the expected version too. A version comes from the content, so equal content has an equal version.
+- **`DocumentReader`** is the part of a `DocumentStore` that changes nothing: listing, reading, and `check`, which fails if a document couldn't be put at a path once certain others are gone. The import plans on one, so a dry run can't change the vault.
 
-[`src/adapters/sqlite.ts`](src/adapters/sqlite.ts) implements the first on Node's built-in SQLite, and applies the migrations when it opens the file. It records which ones the database has had in a table of its own, `schema_migrations`. [`src/adapters/folder.ts`](src/adapters/folder.ts) implements the second on a folder that others change too (see [Sharing the vault](#sharing-the-vault)). It needs Linux, with `/proc` mounted, and a filesystem with hard links. To run on something else, write two adapters and an entry point that passes them to `serve`. The core, the tools and the import stay as they are.
+[`src/adapters/sqlite.ts`](src/adapters/sqlite.ts) implements the first on Node's built-in SQLite, and applies the migrations when it opens the file. It records which ones the database has had in a table of its own, `schema_migrations`. [`src/adapters/folder.ts`](src/adapters/folder.ts) implements the second on a folder that others change too (see [Sharing the vault](#sharing-the-vault)). It needs Linux, with `/proc` mounted, and a filesystem with hard links.
+
+Two entry points choose the adapters. [`src/main.ts`](src/main.ts) opens both stores and passes them to `serve`. [`scripts/import.ts`](scripts/import.ts), the import command, also uses what the adapters offer besides the stores: a database in memory to build the record in, and ways to look at the real database and folder without changing them. To run on something else, write two adapters and change both entry points. The core, the tools and `src/import/` stay as they are.
 
 ### Time
 
@@ -150,7 +153,7 @@ Writes never silently overwrite the runner's edits. `read_document` returns a ve
 A sync client watches the documents folder and the runner edits it from their devices, at any time. So the document store ([`src/adapters/folder.ts`](src/adapters/folder.ts)) follows these rules:
 
 - **Creating never overwrites.** If a file appears at the path at the last moment, it's a conflict and the file stays.
-- **An update replaces the whole file at once**, after reading it again straight before. If it changed, it's a conflict. Writing the content that's already there touches nothing, so there's nothing to sync.
+- **An update replaces the whole file at once**, after reading it again straight before. If it changed, it's a conflict. Writing the content that's already there touches nothing, so there's nothing to sync. That includes a file that starts with a byte order mark: the tools don't show the mark, and an update keeps it.
 - **A write is staged first**, in the hidden folder `.coach-staging/` inside the documents folder, and flushed to disk before it's put in place. A crash can leave a file there. It's never listed, and the next start removes it.
 - **Symlinks are never followed.** A path that is one or goes through one is refused, and the server won't start if the documents folder itself is one, or is missing.
 - **Only regular UTF-8 `.md` files of up to 1 MiB are documents.** Anything else is left out of listings and left alone, and reading or writing it is an error that says why.
@@ -158,13 +161,13 @@ A sync client watches the documents folder and the runner edits it from their de
 - **What the server creates is private to its user**: files are `0600` and folders `0700`, the database included. An updated document becomes `0600` too.
 - **No tool deletes or renames a document.** Only the import deletes.
 
-**Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost. Only a comparison happens in between. Creating has no such gap.
+**Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost, and likewise when the import removes a document. Only a comparison happens in between. Creating has no such gap.
 
-If the server was given the folder by a bind mount, as the installed service is, and the folder is deleted and made again, the server still has the old one. The tools then fail, saying so, until the server is restarted.
+If the server was given the folder by a bind mount, as the installed service is, it can't tell whether that followed a symlink, so [the service's unit checks](docs/home-server.md#the-fence) before the server starts. And if the folder is deleted and made again, the server still has the old one. The tools then fail, saying so, until the server is restarted.
 
 Obsidian Sync's documentation says it skips hidden files and folders, so staged files shouldn't be uploaded.
 
-Don't open the same documents folder from two processes at once, such as the import while the server runs. Opening it clears staged files, so a write the other had staged would fail (without losing anything).
+Only one process at a time may write to the stores. So the server and the import each hold a lock while they run ([`src/adapters/lock.ts`](src/adapters/lock.ts)), and whichever comes second says the stores are in use and stops. The lock is on an empty file beside the database, `<database>.lock`, where the vault's sync doesn't look. The kernel drops it when the process ends, even in a crash, so there's never a stale one to clear: leave the file where it is. It goes with the database, so it doesn't notice two databases given the same documents folder: don't do that.
 
 ### Importing the archive
 
@@ -177,7 +180,7 @@ npm run import -- <archive> --database <file> --documents <folder> [--extraction
 - `<archive>` is a checkout of the private archive repo. It's only read.
 - `--database` and `--documents` are the stores to rebuild, each created if it isn't there. There's no default, because **the import replaces what they hold**: every record in the database, and every document in the folder that isn't in the archive or differs from it, including the runner's own Obsidian edits. Anything in the folder that isn't a document (like `.obsidian/` settings) is left alone, and so are folders it leaves empty.
 - `--extraction <folder>` is the folder of reviewed extraction files, if it isn't `<archive>/extraction`.
-- `--dry-run` says what would change, prints both reports, and changes nothing.
+- `--dry-run` says what would change, prints both reports, and changes nothing. It works while the server runs. The import itself doesn't: stop the server first.
 - `--yes` skips the question. Otherwise the import lists every document it will write, replace and remove, and how many rows each table has now and will have, and asks before it changes anything. Anything but `y` or `yes`, or no terminal to answer from, is a no. If there's nothing to change, it doesn't ask.
 
 It exits 0 if everything was imported and matched (or, in a dry run, would be), 2 if the command line is wrong, and 1 for anything else, a no included.
@@ -185,7 +188,7 @@ It exits 0 if everything was imported and matched (or, in a dry run, would be), 
 Everything is worked out before anything changes. The record is built in memory, and the documents are checked against the vault: if the archive has a name the vault can't take (see [Sharing the vault](#sharing-the-vault)), or two that differ only by case, the import names them all and changes nothing. Then:
 
 - **The database** is replaced whole, in one transaction, so if that fails it still holds the old record. If it holds the same record already, it isn't touched.
-- **The documents** change only where they differ, since every write and removal is synced to the runner's devices: a new one is written, a changed one is replaced, one the archive doesn't have is removed, and the rest aren't touched. If a document changes while the import waits for an answer, the import stops before it touches any. If it's cut off partway, run it again.
+- **The documents** change only where they differ, since every write and removal is synced to the runner's devices: a new one is written, a changed one is replaced, one the archive doesn't have is removed, and the rest aren't touched. If a document changes while the import waits for an answer, the import stops before it changes anything, the database included. If one changes later still, it stops there and leaves that one alone. If it's cut off partway, run it again.
 
 Every record is written through the domain core ([`src/import/`](src/import/)), so the import follows the same rules as the tools. It reads Shoes, Runs, Strength Sessions, Body-comp Scans and Race Results from the archive's `data/` files, and the reviewed pre-build Runs and Daily Check-ins from the extraction folder. A record the core rejects, e.g. one dated outside every Phase, isn't dropped silently: the report lists it as unresolved. The report then compares counts and totals with the archive's files: Runs, total miles, miles per Shoe, Strength Sessions and their entries, Body-comp Scans, Daily Check-ins and Race Results. The command exits non-zero unless everything was imported and matched.
 
@@ -271,16 +274,17 @@ Each test file gets its own server, database (with every migration applied) and 
 - `connect()` returns a connected client, `callTool` returns a tool's structured output, and `callToolExpectingError` returns a tool's error message.
 - Tests in one file share storage, so `resetDatabase()` and `resetDocuments()` (in `beforeEach`) empty the stores for tests that need a blank Athlete Record.
 - `obsidian` stands in for the runner editing the vault in Obsidian: it saves, reads and deletes files directly, not through the tools.
-- `duringNextWrite(change)` runs `change` in the middle of the next document write, once it's staged and before it's put in place. `serveFolder(folder)` starts another server on a folder, as after a restart.
+- `duringNextWrite(change)` runs `change` in the middle of the next document write, once it's staged and before it's put in place. `serveFolder(folder)` starts another server on a folder, as after a restart, and `withServerOn(stores, use)` runs a server on stores another process made, for as long as `use` takes.
 - `stores` is the pair of stores the tools use, for running the import into them. `storage` is where they are on disk, and `url` is the server's endpoint.
 
 A few tests go beyond the seam:
 
-- [`test/shared-vault.test.ts`](test/shared-vault.test.ts) calls the tools while it changes the documents folder underneath them, as the runner and the sync client do, and checks what a write left on disk.
-- The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`. [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself, and compares what's on disk before and after.
-- [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, and that it keeps its stores across a restart. It also checks which HTTP requests the server refuses.
+- [`test/shared-vault.test.ts`](test/shared-vault.test.ts) calls the tools while it changes the documents folder underneath them, as the runner and the sync client do, and checks what a write left on disk. One rule has no test: that a write is flushed to disk before it's put in place. It only shows after a power cut, and a test could only repeat which system calls the code makes. It was checked by hand with `strace`, so do that again if you change how `src/adapters/folder.ts` stages a write.
+- The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. The tests of an edit in the middle of an import call its two steps, `planDocuments` and `applyDocuments`, since the edit has to land between them or inside the second. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`.
+- [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself, and checks the record it leaves through the tools. It also compares what's on disk before and after, since no tool shows that nothing was touched, and opens the database directly once, to add a trigger that makes the import fail.
+- [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, that it keeps its stores across a restart, and that it has them to itself. It also checks which HTTP requests the server refuses.
 - `test/service-*.test.ts` run the `coach` command ([docs/home-server.md](docs/home-server.md)) as a process of its own, on the made-up home server in [`test/home-server.ts`](test/home-server.ts): a temporary folder, with stand-ins for `systemctl` and `sudo`. They can't show that systemd applies the fence. `coach fence` does that on the machine itself.
-- [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query`, that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
+- [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.

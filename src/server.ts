@@ -2,11 +2,9 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler, localhostAllowedOrigins, validateOriginHeader } from "@modelcontextprotocol/server";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { type AddressInfo, isIP } from "node:net";
+import { type Address, endpointAt } from "./address";
 import type { Stores } from "./core/stores";
 import { createServer } from "./mcp";
-
-/** Where the server listens. Port 0 picks a free one. */
-export type Address = { host: string; port: number };
 
 /** How long requests still running get to finish when the server closes. */
 const GRACE_MILLISECONDS = 2000;
@@ -35,7 +33,7 @@ export async function serve(stores: Stores, address: Address): Promise<{ url: UR
 
   const { port } = http.address() as AddressInfo;
   return {
-    url: new URL(`http://${isIP(address.host) === 6 ? `[${address.host}]` : address.host}:${port}/mcp`),
+    url: endpointAt({ host: address.host, port }),
     async close() {
       const closed = new Promise((resolve) => http.close(resolve));
       http.closeIdleConnections();

@@ -1,12 +1,12 @@
 // Deploying the server from a git repository into a scratch folder, and going
-// back. The repository is a small one with the real `service/` folder in it.
-import { execFileSync } from "node:child_process";
+// back. The repository is a small one with the real `coach` command in it.
+import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { type HomeServer, homeServer } from "./home-server";
 
-const SERVICE = join(import.meta.dirname, "../service");
+const REPO = join(import.meta.dirname, "..");
 
 /** A repository to deploy from, with a first version tagged v1. */
 class Repository {
@@ -16,7 +16,8 @@ class Repository {
     this.folder = join(server.folder, "repository");
     mkdirSync(this.folder);
     this.git("init", "--quiet", "--initial-branch=main");
-    cpSync(SERVICE, join(this.folder, "service"), { recursive: true });
+    // The command, and what it shares with the server.
+    for (const path of ["service", "src/address.ts"]) cpSync(join(REPO, path), join(this.folder, path), { recursive: true });
     this.write("package.json", JSON.stringify({ name: "synthetic", version: "1.0.0", type: "module" }));
     this.write("package-lock.json", JSON.stringify({ name: "synthetic", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "synthetic", version: "1.0.0" } } }));
     this.commit("one");
@@ -41,6 +42,13 @@ class Repository {
 }
 
 const deployedVersion = (server: HomeServer) => readFileSync(join(server.app, "current/version.txt"), "utf8");
+/** Stands in for the service, started on the copy that's current now. */
+function startService(server: HomeServer): void {
+  const service = spawn("sleep", ["60"], { cwd: join(server.app, "current"), stdio: "ignore" });
+  onTestFinished(() => void service.kill());
+  server.systemd("ai-running-coach.service", { LoadState: "loaded", ActiveState: "active", MainPID: String(service.pid) });
+}
+
 const copies = (server: HomeServer) => readdirSync(join(server.app, "releases"));
 
 describe("coach deploy", () => {
@@ -86,6 +94,41 @@ describe("coach deploy", () => {
     expect(copies(server)).toHaveLength(2);
     await server.coach(["rollback"]);
     expect(deployedVersion(server)).toBe("two");
+  });
+
+  it("keeps the copy the service is still running as the previous one, however many deploys that is ago", async () => {
+    const server = homeServer();
+    const repository = new Repository(server);
+    await server.coach(["deploy", "v1"]);
+    startService(server);
+    for (const version of ["two", "three", "four"]) {
+      repository.commit(version);
+      await server.coach(["deploy", "main"]);
+      expect(deployedVersion(server)).toBe(version);
+      expect(copies(server)).toHaveLength(2);
+    }
+    await server.coach(["rollback"]);
+    expect(deployedVersion(server)).toBe("one");
+
+    // It's the current one again, and still running.
+    await server.coach(["deploy", "main"]);
+    await server.coach(["rollback"]);
+    expect(deployedVersion(server)).toBe("one");
+  });
+
+  // Root can look into any process.
+  it.skipIf(process.getuid?.() === 0)("changes nothing when it can't tell which copy the service is running", async () => {
+    const server = homeServer();
+    const repository = new Repository(server);
+    await server.coach(["deploy", "v1"]);
+    // A process of another user's, which nobody but root can look into.
+    server.systemd("ai-running-coach.service", { LoadState: "loaded", ActiveState: "active", MainPID: "1" });
+    repository.commit("two");
+    const { code, output } = await server.coach(["deploy", "main"]);
+    expect(output).toMatch(/which copy.*sudo systemctl stop/s);
+    expect(code).toBe(1);
+    expect(deployedVersion(server)).toBe("one");
+    expect(copies(server)).toHaveLength(1);
   });
 
   it("does nothing when that commit is already deployed, so the previous copy stays", async () => {

@@ -70,6 +70,25 @@ export async function serveFolder(documents: string): Promise<URL> {
 }
 
 /**
+ * Runs `use` with a client of a server on the stores at `database` and
+ * `documents`, which another process made. The server is stopped again
+ * afterwards, so that the next process can have them.
+ */
+export async function withServerOn<T>(at: { database: string; documents: string }, use: (client: Client) => Promise<T>): Promise<T> {
+  const db = openDatabase(at.database);
+  try {
+    const another = await serve({ db, documents: folderDocumentStore(at.documents) }, { host: "127.0.0.1", port: 0 });
+    try {
+      return await use(await connect(another.url));
+    } finally {
+      await another.close();
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * Connects an MCP client to this test file's server, or to the one at
  * `endpoint`. The client is closed when the test finishes.
  */

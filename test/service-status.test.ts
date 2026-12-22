@@ -102,6 +102,15 @@ describe("coach status", () => {
     expect(code).toBe(1);
   });
 
+  it("fails when the documents folder is a symlink", async () => {
+    const link = join(server.home, "Coach Link");
+    symlinkSync(storage.documents, link);
+    server.configure({ COACH_PORT: url.port, COACH_DATABASE: storage.database, COACH_DOCUMENTS: link });
+    const { code, output } = await server.coach(["status"]);
+    expect(output).toMatch(/COACH_DOCUMENTS.*symlink/);
+    expect(code).toBe(1);
+  });
+
   it("fails when the vault's sync service isn't active", async () => {
     server.systemd(SYNC, { LoadState: "loaded", ActiveState: "inactive" });
     const { code, output } = await server.coach(["status"]);
