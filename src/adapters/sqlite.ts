@@ -26,7 +26,19 @@ export function openDatabase(file: string, migrations = MIGRATIONS): ClosableDat
 export function temporaryDatabase(): ClosableDatabase {
   const connection = new DatabaseSync(":memory:");
   migrate(connection, MIGRATIONS);
-  return databaseOn(connection, connection);
+  const db = databaseOn(connection, connection);
+  return {
+    ...db,
+    select(sql) {
+      // A database in memory has one connection, so it's read-only just for this. Nothing in here awaits.
+      connection.exec("PRAGMA query_only = ON");
+      try {
+        return db.select(sql);
+      } finally {
+        connection.exec("PRAGMA query_only = OFF");
+      }
+    },
+  };
 }
 
 /** Opens the SQLite file at `file`, which must exist, to read only: nothing on disk changes, so it gets no migrations. */

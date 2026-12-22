@@ -3,7 +3,7 @@
 import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { openDatabase } from "../src/adapters/sqlite";
+import { openDatabase, temporaryDatabase } from "../src/adapters/sqlite";
 import { callTool, connect, resetDatabase, storage, stores } from "./mcp";
 
 beforeEach(resetDatabase);
@@ -18,6 +18,18 @@ describe("the database", () => {
       await expect(stores.db.select(sql)).rejects.toThrow(/readonly database/);
     }
     expect(await callTool(await connect(), "list_shoes")).toMatchObject({ shoes: [{ id: "trainer-blue" }] });
+  });
+
+  it("refuses a write from query when it's in memory too, and still takes the record's own", async () => {
+    const db = temporaryDatabase();
+    onTestFinished(() => db.close());
+    const add = db.prepare("INSERT INTO shoes (id, status, warn_at_miles) VALUES (?, 'active', 300)");
+    await add.bind("trainer-blue").run();
+    for (const sql of ["DELETE FROM shoes", "DROP TABLE shoes", "PRAGMA user_version = 5"]) {
+      await expect(db.select(sql)).rejects.toThrow(/readonly database/);
+    }
+    await add.bind("racer-red").run();
+    expect((await db.select("SELECT id FROM shoes ORDER BY id")).rows).toEqual([["racer-red"], ["trainer-blue"]]);
   });
 
   it("does all of a batch or none of it, and carries on after one that fails", async () => {
