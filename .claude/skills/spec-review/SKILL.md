@@ -8,7 +8,7 @@ Two-axis review of the changes since a fixed point the user supplies:
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
 
-Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window.
+Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window and `model: "opus"`, whatever model you are running on.
 
 The issue tracker is described in `docs/agents/issue-tracker.md`.
 

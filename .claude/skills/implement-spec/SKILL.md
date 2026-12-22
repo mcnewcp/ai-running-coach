@@ -14,6 +14,8 @@ The tickets are not a list of steps. They are a **task graph** with blocking rel
 
 Delegate all hands-on work, including debugging, to subagents, each started with a fresh context window.
 
+Start every subagent with `model: "opus"`, whatever model you are running on, including the ones `spec-review` launches in step 7. Never use a fork (`subagent_type: "fork"`), because forks always run on your own model.
+
 Communication to and from subagents should be sparse. Communicate primarily through **context pointers**: to the spec, tickets, research notes, and previous commits. Don't duplicate information already available via pointers.
 
 **Implementer subagents** should be run in the background where possible for maximum concurrency.

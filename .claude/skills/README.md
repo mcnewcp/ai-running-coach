@@ -7,6 +7,7 @@ Copied from [mattpocock/skills](https://github.com/mattpocock/skills) at commit 
 - `code-review` is named `spec-review`, because Claude Code has a built-in `code-review`. `implement`, `implement-spec` and `tdd` refer to it by the new name.
 - `to-spec`, `to-tickets`, `implement-spec` and `spec-review` point at `docs/agents/` instead of `/setup-matt-pocock-skills`, which isn't copied.
 - The `agents/openai.yaml` files (Codex only) are left out.
+- Every skill that launches subagents (`implement-spec`, `spec-review`, `improve-codebase-architecture`, `grilling`, and `codebase-design` in `DESIGN-IT-TWICE.md`) starts them with `model: "opus"`, so they don't inherit the driving session's model.
 
 ## Updating
 
