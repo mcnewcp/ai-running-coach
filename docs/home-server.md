@@ -122,12 +122,12 @@ sudo systemctl start ai-running-coach.service
 
 - `<script>` is a path in the deployed copy, like `scripts/import.ts`. It runs as the server does: the same user, fence, Node.js, working folder and environment, with the configuration's settings in it.
 - `--read <path>` shows it something else, read-only, such as a checkout of the archive in your home directory. Give full paths, there and in the arguments.
-- It refuses while the service is running or about to restart. Its output comes to your terminal and its exit code is passed on.
+- It refuses while the service is running or about to restart. If the service is started meanwhile, it fails to start for as long as an import runs, because the import has the stores locked, and keeps trying. Its output comes to your terminal and its exit code is passed on.
 - `--print` prints the command instead, to read before running it.
 
 ## Importing the archive
 
-The final import (#16) makes the real database and the coach's vault folder hold what the private archive does ([README](../README.md#importing-the-archive)). It runs under the fence, while the service is stopped, so nothing else on this machine writes to them.
+The final import (#16) makes the real database and the coach's vault folder hold what the private archive does ([README](../README.md#importing-the-archive)). It runs under the fence, while the service is stopped, so nothing else on this machine writes to them. The import also locks them, so the service can't start in the middle of it.
 
 **It replaces everything recorded since the last import**, so don't run it again once you coach with the new system.
 
@@ -169,6 +169,7 @@ Start with `coach status`, then `journalctl -u ai-running-coach.service`.
 
 - **`status=226/NAMESPACE`:** a path in the configuration isn't there, most often the vault folder. The service keeps trying, up to 5 minutes apart. To try at once, restart it.
 - **`ExecStartPre` failed with `status=1/FAILURE`:** the vault folder is a symlink. It has to be the folder itself: put a real folder there, or change `COACH_DOCUMENTS`.
+- **"in use by another process":** a one-off command like the import has the stores. The service starts once that's done, or restart it then. The lock is on `<COACH_DATABASE>.lock` and goes when the process does, so there's nothing to delete.
 - **The server hangs:** an endless `query` freezes it. Restart it.
 
 ## Living with the vault's sync

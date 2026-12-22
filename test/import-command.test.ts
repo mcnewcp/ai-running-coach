@@ -18,7 +18,7 @@ import {
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { FIXTURE_FOLDER } from "./archive-fixture";
 import { callTool, connect, storage } from "./mcp";
 import { temporaryFolder } from "./temporary-folder";
@@ -238,6 +238,44 @@ describe("the import command", () => {
     expect(error).toMatch(/hold what they held before/);
     expect(onDisk(stores)).toEqual(before);
     expect(code).toBe(1);
+  });
+
+  /** Runs the server's entry point over the stores until it stops, and returns what it says. */
+  const serverOver = ({ database, documents }: { database: string; documents: string }) =>
+    spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {
+      cwd: join(import.meta.dirname, ".."),
+      env: { PATH: process.env.PATH, COACH_DATABASE: database, COACH_DOCUMENTS: documents, COACH_PORT: "0" },
+      encoding: "utf8",
+      timeout: 10_000,
+    }).stderr;
+
+  it("keeps the server from starting until it's done", async () => {
+    const at = scratch();
+    at.run("--yes");
+    writeFileSync(join(at.archive, WEEK_1), "# Week 1, revised\n");
+    let said = "";
+    const { output } = await at.whileItAsks(() => (said = serverOver(at)));
+    expect(said).toMatch(/didn't start.*in use/);
+    expect(output).toMatch(/Documents replaced: 1\n/);
+  });
+
+  it("changes nothing while the server is running, but can still do a dry run", async () => {
+    const { run, archive, database, documents, stores } = scratch();
+    run("--yes");
+    writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
+    const server = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
+      cwd: join(import.meta.dirname, ".."),
+      env: { PATH: process.env.PATH, COACH_DATABASE: database, COACH_DOCUMENTS: documents, COACH_PORT: "0" },
+    });
+    onTestFinished(() => void server.kill("SIGKILL"));
+    await once(server.stdout, "data");
+    const before = onDisk(stores);
+    const { code, error } = run("--yes");
+    expect(error).toMatch(/in use/);
+    expect(error).toMatch(/Nothing was changed\./);
+    expect(code).toBe(1);
+    expect(run("--dry-run").output).toMatch(/Documents to replace: 1\n/);
+    expect(onDisk(stores)).toEqual(before);
   });
 
   it("asks nothing when there's nothing to change", () => {

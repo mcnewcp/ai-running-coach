@@ -2,7 +2,7 @@
 // environment.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -37,8 +37,8 @@ async function endpoint(server: ChildProcess): Promise<URL> {
 }
 
 /** Runs a server that shouldn't start, and returns its exit code and what it said. */
-async function failure(settings: Record<string, string>): Promise<{ code: number; message: string }> {
-  const server = start(settings);
+async function failure(settings: Record<string, string>, within: string[] = []): Promise<{ code: number; message: string }> {
+  const server = start(settings, within);
   let message = "";
   server.stderr!.on("data", (chunk) => (message += String(chunk)));
   const [code] = (await once(server, "close")) as [number];
@@ -105,7 +105,8 @@ describe("the server", () => {
       expect(code).not.toBe(0);
       expect(message).toMatch(/documents folder.*symlink/);
     }
-    expect(readdirSync(folder).sort()).toEqual(["elsewhere", "vault"]);
+    // No database, and nothing in the folder it leads to.
+    expect(readdirSync(folder).sort()).toEqual(["elsewhere", "record.sqlite.lock", "vault"]);
     expect(readdirSync(join(folder, "elsewhere"))).toEqual([]);
   });
 
@@ -123,6 +124,50 @@ describe("the server", () => {
     for (const [tool, args] of [["list_documents", {}], ["read_document", { path: "synthetic.md" }]] as const) {
       expect(await callToolExpectingError(client, tool, args)).toMatch(/documents folder was deleted.*[Rr]estart the server/);
     }
+  });
+
+  describe("has its stores to itself", () => {
+    /** Settings for stores of the test's own, which a write to the documents would show were opened. */
+    function scratch() {
+      const folder = temporaryFolder("server");
+      mkdirSync(join(folder, "vault/.coach-staging"), { recursive: true });
+      const staged = join(folder, "vault/.coach-staging/00000000-0000-4000-8000-000000000000.staged");
+      writeFileSync(staged, "synthetic");
+      const settings = { COACH_DATABASE: join(folder, "record.sqlite"), COACH_DOCUMENTS: join(folder, "vault"), COACH_PORT: "0" };
+      return { folder, staged, settings };
+    }
+
+    it("refuses to start while another server uses them, before it clears what that one has staged", async () => {
+      const { staged, settings } = scratch();
+      await endpoint(start(settings));
+      writeFileSync(staged, "synthetic");
+      const { code, message } = await failure(settings);
+      expect(message).toMatch(/in use/);
+      expect(code).not.toBe(0);
+      expect(existsSync(staged)).toBe(true);
+    });
+
+    it.skipIf(!hasBwrap)("refuses to when the other one is in a fence of its own, too", async () => {
+      const { folder, settings } = scratch();
+      const fence = [...BWRAP, "--bind", folder, folder];
+      await endpoint(start(settings, fence));
+      expect((await failure(settings, fence)).message).toMatch(/in use/);
+    });
+
+    it("starts after one that was killed, with nothing to put right first", async () => {
+      const { settings } = scratch();
+      const first = start(settings);
+      await endpoint(first);
+      first.kill("SIGKILL");
+      await once(first, "exit");
+      await endpoint(start(settings));
+    });
+
+    it("leaves nothing about it in the vault", async () => {
+      const { folder, settings } = scratch();
+      await endpoint(start(settings));
+      expect(readdirSync(join(folder, "vault"), { recursive: true })).toEqual([".coach-staging"]);
+    });
   });
 
   it("creates its database and documents private to the user it runs as", async () => {

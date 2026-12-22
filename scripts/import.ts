@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { folderDocumentReader, folderDocumentStore } from "../src/adapters/folder";
+import { lockStores } from "../src/adapters/lock";
 import { type ClosableDatabase, openDatabase, readDatabase, temporaryDatabase } from "../src/adapters/sqlite";
 import {
   applyDocuments,
@@ -65,6 +66,10 @@ if (options === "help") {
  */
 async function run({ archive: folder, extraction, database, documents, dryRun, yes }: Options, outcome: { ifItFails: string }): Promise<boolean> {
   const archive = folderArchive(folder, extraction);
+  // From the start, so that what it works out still holds when it writes. A dry
+  // run writes nothing, so it can be done beside the server. Where there's no
+  // folder yet, there's nothing to share.
+  let lock = dryRun || !existsSync(dirname(database)) ? undefined : lockStores(database);
   // Built in memory first, so that a problem with the archive changes nothing.
   const built = temporaryDatabase();
   try {
@@ -94,6 +99,8 @@ async function run({ archive: folder, extraction, database, documents, dryRun, y
     }
 
     outcome.ifItFails = "The database and the vault hold what they held before.";
+    mkdirSync(dirname(database), { recursive: true });
+    lock ??= lockStores(database);
     mkdirSync(documents, { recursive: true });
     const vault = folderDocumentStore(documents);
     // While it asked, an edit may have arrived. Better to notice before the database is replaced than after.
@@ -104,6 +111,7 @@ async function run({ archive: folder, extraction, database, documents, dryRun, y
     return clean;
   } finally {
     built.close();
+    lock?.release();
   }
 }
 
@@ -127,7 +135,6 @@ async function recordNow(file: string, built: ClosableDatabase): Promise<{ count
 
 /** Makes the database file hold the record in `built`: all of it, or if that fails, what it held before. */
 async function rebuildDatabase(file: string, built: ClosableDatabase): Promise<void> {
-  mkdirSync(dirname(file), { recursive: true });
   const db = openDatabase(file);
   try {
     await replaceRecord(db, built);

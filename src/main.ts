@@ -1,5 +1,6 @@
 // The server's entry point: `npm start`.
 import { folderDocumentStore } from "./adapters/folder";
+import { lockStores } from "./adapters/lock";
 import { openDatabase } from "./adapters/sqlite";
 import { readConfig } from "./config";
 import { serve } from "./server";
@@ -9,6 +10,8 @@ process.umask(0o077);
 
 try {
   const config = readConfig(process.env);
+  // Before either store is opened, which already changes them.
+  const lock = lockStores(config.database);
   // Before the database, which would be created even if the folder is missing.
   const documents = folderDocumentStore(config.documents);
   const db = openDatabase(config.database);
@@ -22,6 +25,7 @@ try {
       stopping = true;
       await server.close();
       db.close();
+      lock.release();
     });
   }
 } catch (error) {

@@ -52,7 +52,7 @@ EOF
 npm run import -- test/fixtures/archive --database .local/record.sqlite --documents .local/vault --yes   # optional: a synthetic runner
 ```
 
-When it starts, the server applies any migration in [`migrations/`](migrations/) the database hasn't had, and won't start if one fails. On `SIGTERM` or `SIGINT` it finishes the requests it's serving, closes the database and stops.
+When it starts, the server applies any migration in [`migrations/`](migrations/) the database hasn't had, and won't start if one fails. On `SIGTERM` or `SIGINT` it finishes the requests it's serving, closes the database and stops. It won't start while another server or an import uses the same database (see [Sharing the vault](#sharing-the-vault)).
 
 **There's no sign-in.** Whoever can reach the server's address can read and change the whole Athlete Record, so never publish it to the internet, and only listen beyond `127.0.0.1` on a private network whose every machine may use it. So that a web page the runner has open can't reach it either, the server refuses a request whose `Origin` is a web page from anywhere but `localhost`, or whose `Host` is anything but `localhost`, an IP address or `COACH_HOST`.
 
@@ -164,7 +164,7 @@ If the server was given the folder by a bind mount, as the installed service is,
 
 Obsidian Sync's documentation says it skips hidden files and folders, so staged files shouldn't be uploaded.
 
-Don't open the same documents folder from two processes at once, such as the import while the server runs. Opening it clears staged files, so a write the other had staged would fail (without losing anything).
+Only one process at a time may write to the stores. So the server and the import each hold a lock while they run ([`src/adapters/lock.ts`](src/adapters/lock.ts)), and whichever comes second says the stores are in use and stops. The lock is on an empty file beside the database, `<database>.lock`, where the vault's sync doesn't look. The kernel drops it when the process ends, even in a crash, so there's never a stale one to clear: leave the file where it is. It goes with the database, so it doesn't notice two databases given the same documents folder: don't do that.
 
 ### Importing the archive
 
@@ -177,7 +177,7 @@ npm run import -- <archive> --database <file> --documents <folder> [--extraction
 - `<archive>` is a checkout of the private archive repo. It's only read.
 - `--database` and `--documents` are the stores to rebuild, each created if it isn't there. There's no default, because **the import replaces what they hold**: every record in the database, and every document in the folder that isn't in the archive or differs from it, including the runner's own Obsidian edits. Anything in the folder that isn't a document (like `.obsidian/` settings) is left alone, and so are folders it leaves empty.
 - `--extraction <folder>` is the folder of reviewed extraction files, if it isn't `<archive>/extraction`.
-- `--dry-run` says what would change, prints both reports, and changes nothing.
+- `--dry-run` says what would change, prints both reports, and changes nothing. It works while the server runs. The import itself doesn't: stop the server first.
 - `--yes` skips the question. Otherwise the import lists every document it will write, replace and remove, and how many rows each table has now and will have, and asks before it changes anything. Anything but `y` or `yes`, or no terminal to answer from, is a no. If there's nothing to change, it doesn't ask.
 
 It exits 0 if everything was imported and matched (or, in a dry run, would be), 2 if the command line is wrong, and 1 for anything else, a no included.
