@@ -49,7 +49,14 @@ export class OpenFolder {
     if (stats === undefined) throw new DomainError("The documents folder doesn't exist.");
     if (stats.isSymbolicLink()) throw new DomainError("The documents folder is a symlink. It must be the folder itself.");
     if (!stats.isDirectory()) throw new DomainError("The documents folder isn't a folder.");
-    return new OpenFolder(openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW), "");
+    const folder = new OpenFolder(openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW), "");
+    // A path normally can't lead to a deleted folder, but one bound into the
+    // service's fence does. It would look empty, as if there were no documents.
+    if (fstatSync(folder.descriptor).nlink === 0) {
+      folder.close();
+      throw new DomainError("The documents folder was deleted while the server was running. Restart the server to use the one that's there now.");
+    }
+    return folder;
   }
 
   close(): void {

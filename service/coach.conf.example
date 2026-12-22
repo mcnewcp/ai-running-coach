@@ -1,0 +1,40 @@
+# The home server's configuration (docs/home-server.md). Copy it to
+# ~/.config/ai-running-coach/coach.conf and fill it in. It stays out of the
+# repo: it describes your machine.
+#
+# Write every path in full, from the root: ~ and $HOME mean nothing here.
+
+# The user the service runs as: you, so that it can use your vault.
+COACH_USER=runner
+
+# The folder the server is deployed to. It holds the running copy and the
+# previous one. Keep it outside your home directory, which the service can't see.
+COACH_APP=/opt/ai-running-coach
+
+# The Node.js to deploy with the server, 24.15 or later, with its npm beside
+# it. It's copied, so removing or updating this one doesn't affect the service.
+COACH_NODE=/usr/bin/node
+
+# Where to deploy from: this repo's URL, or the path of a checkout.
+COACH_REPOSITORY=https://github.com/mcnewcp/ai-running-coach.git
+
+# The database file. Its folder is the service's own store: give it one with
+# nothing else in it, private to you (mode 0700).
+COACH_DATABASE=/home/runner/.local/share/ai-running-coach/record.sqlite
+
+# The coach's folder in the vault, and never the vault itself: the service
+# sees everything in it.
+COACH_DOCUMENTS="/home/runner/Vault/Coach"
+
+# Where the server listens. Until the coach has a VM of its own, keep it on
+# this machine only.
+COACH_HOST=127.0.0.1
+COACH_PORT=8787
+
+# Who else gets through when COACH_HOST isn't a loopback address: IP addresses
+# or ranges, separated by spaces. There's no sign-in, so name only the coach's VM.
+#COACH_CLIENTS=
+
+# The system service that syncs the vault to your devices. `coach status` says
+# whether it's active. Leave it out if there's none.
+#COACH_SYNC_SERVICE=vault-sync.service

@@ -1,13 +1,17 @@
 // The server as `npm start` runs it: a process of its own, configured by its
 // environment.
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { callTool, connect, url } from "./mcp";
+import { callTool, callToolExpectingError, connect, url } from "./mcp";
+
+/** Runs a command in a mount namespace, where a folder can be bound as systemd binds it. CI hasn't got it. */
+const BWRAP = ["bwrap", "--dev-bind", "/", "/", "--die-with-parent"];
+const hasBwrap = spawnSync(BWRAP[0]!, [...BWRAP.slice(1), "true"]).status === 0;
 
 /** An empty folder of the test's own. */
 function temporaryFolder(): string {
@@ -16,9 +20,10 @@ function temporaryFolder(): string {
   return folder;
 }
 
-/** Starts the server's process with only `settings` configured. */
-function start(settings: Record<string, string>): ChildProcess {
-  const server = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
+/** Starts the server's process with only `settings` configured, run by the command `within` if given. */
+function start(settings: Record<string, string>, within: string[] = []): ChildProcess {
+  const [command, ...args] = [...within, process.execPath, "--import", "tsx", "src/main.ts"];
+  const server = spawn(command!, args, {
     cwd: join(import.meta.dirname, ".."),
     env: { PATH: process.env.PATH, ...settings },
     stdio: ["ignore", "pipe", "pipe"],
@@ -109,6 +114,22 @@ describe("the server", () => {
     }
     expect(readdirSync(folder).sort()).toEqual(["elsewhere", "vault"]);
     expect(readdirSync(join(folder, "elsewhere"))).toEqual([]);
+  });
+
+  it.skipIf(!hasBwrap)("fails rather than showing an empty vault when its bound documents folder was deleted and made again", async () => {
+    const folder = temporaryFolder();
+    const [vault, bound] = [join(folder, "vault"), join(folder, "bound")];
+    mkdirSync(vault);
+    mkdirSync(bound);
+    const settings = { COACH_DATABASE: join(folder, "record.sqlite"), COACH_DOCUMENTS: bound, COACH_PORT: "0" };
+    const client = await connect(await endpoint(start(settings, [...BWRAP, "--bind", vault, bound])));
+    await callTool(client, "write_document", { path: "synthetic.md", content: "# Synthetic\n", create_only: true });
+
+    rmSync(vault, { recursive: true });
+    mkdirSync(vault);
+    for (const [tool, args] of [["list_documents", {}], ["read_document", { path: "synthetic.md" }]] as const) {
+      expect(await callToolExpectingError(client, tool, args)).toMatch(/documents folder was deleted.*[Rr]estart the server/);
+    }
   });
 
   it("creates its database and documents private to the user it runs as", async () => {

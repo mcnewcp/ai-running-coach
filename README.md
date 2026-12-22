@@ -19,8 +19,11 @@ A TypeScript server on Node.js serves the MCP tools over Streamable HTTP on `/mc
 - [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
 - [`src/server.ts`](src/server.ts): serves the MCP server over HTTP.
 - [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts)), opens the stores and starts serving.
+- [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it.
 
 ### Running the server
+
+This is for development. To install the server on the home server, and to update, check or remove it there, see [docs/home-server.md](docs/home-server.md).
 
 Needs Node.js 24 (24.15 or later).
 
@@ -157,6 +160,8 @@ A sync client watches the documents folder and the runner edits it from their de
 
 **Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost. Only a comparison happens in between. Creating has no such gap.
 
+If the server was given the folder by a bind mount, as the installed service is, and the folder is deleted and made again, the server still has the old one. The tools then fail, saying so, until the server is restarted.
+
 Obsidian Sync's documentation says it skips hidden files and folders, so staged files shouldn't be uploaded.
 
 Don't open the same documents folder from two processes at once, such as the import while the server runs. Opening it clears staged files, so a write the other had staged would fail (without losing anything).
@@ -265,6 +270,7 @@ A few tests go beyond the seam:
 - [`test/shared-vault.test.ts`](test/shared-vault.test.ts) calls the tools while it changes the documents folder underneath them, as the runner and the sync client do, and checks what a write left on disk.
 - The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`. [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself.
 - [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, and that it keeps its stores across a restart. It also checks which HTTP requests the server refuses.
+- `test/service-*.test.ts` run the `coach` command ([docs/home-server.md](docs/home-server.md)) as a process of its own, on the made-up home server in [`test/home-server.ts`](test/home-server.ts): a temporary folder, with stand-ins for `systemctl` and `sudo`. They can't show that systemd applies the fence. `coach fence` does that on the machine itself.
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query`, that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself.
