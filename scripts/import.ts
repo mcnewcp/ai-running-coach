@@ -16,6 +16,7 @@ import { folderDocumentReader, folderDocumentStore } from "../src/adapters/folde
 import { type ClosableDatabase, openDatabase, readDatabase, temporaryDatabase } from "../src/adapters/sqlite";
 import {
   applyDocuments,
+  checkDocuments,
   countRows,
   folderArchive,
   planDocuments,
@@ -95,6 +96,8 @@ async function run({ archive: folder, extraction, database, documents, dryRun, y
     outcome.ifItFails = "The database and the vault hold what they held before.";
     mkdirSync(documents, { recursive: true });
     const vault = folderDocumentStore(documents);
+    // While it asked, an edit may have arrived. Better to notice before the database is replaced than after.
+    await checkDocuments(vault, plan);
     if (!now.same) await rebuildDatabase(database, built);
     outcome.ifItFails = "The import stopped partway. Run it again: it does what's left.";
     console.log(`\n${formatDocumentsReport(await applyDocuments(vault, plan))}`);

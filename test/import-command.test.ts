@@ -1,6 +1,7 @@
 // The `npm run import` command, run as a process of its own over the
 // synthetic archive, into this file's stores.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   cpSync,
   existsSync,
@@ -38,6 +39,25 @@ function answering(answer: string, ...args: string[]): Outcome {
   return { code: status, output: stdout, error: stderr };
 }
 
+/** Runs the import, and `meanwhile` once it asks whether to go ahead. Then says yes. */
+async function whileItAsks(meanwhile: () => unknown, ...args: string[]): Promise<Outcome> {
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/import.ts", ...args], { cwd: join(import.meta.dirname, "..") });
+  const said = { output: "", error: "" };
+  child.stderr.on("data", (chunk) => (said.error += String(chunk)));
+  const asked = new Promise<void>((resolve) => {
+    child.stdout.on("data", (chunk) => {
+      said.output += String(chunk);
+      if (said.output.includes("Go ahead?")) resolve();
+    });
+  });
+  const closed = once(child, "close") as Promise<[number | null]>;
+  await Promise.race([asked, closed]);
+  await meanwhile();
+  child.stdin.end("y\n");
+  const [code] = await closed;
+  return { code, ...said };
+}
+
 /** Stores of the test's own, and an archive it can change. */
 function scratch() {
   const folder = temporaryFolder("import");
@@ -51,6 +71,7 @@ function scratch() {
     documents,
     run: (...args: string[]) => runImport(archive, "--database", database, "--documents", documents, ...args),
     answer: (answer: string) => answering(answer, archive, "--database", database, "--documents", documents),
+    whileItAsks: (meanwhile: () => unknown) => whileItAsks(meanwhile, archive, "--database", database, "--documents", documents),
   };
 }
 
@@ -196,6 +217,27 @@ describe("the import command", () => {
     const { output } = answer("y\n");
     expect(output).toMatch(/Documents removed: 1\n/);
     expect(existsSync(join(documents, VAULT_WEEK_2))).toBe(false);
+  });
+
+  it.each<[string, (documents: string) => void]>([
+    ["edits a document it would replace", (documents) => writeFileSync(join(documents, VAULT_WEEK_1), "# Edited since\n")],
+    ["edits a document it would remove", (documents) => writeFileSync(join(documents, VAULT_WEEK_2), "# Edited since\n")],
+  ])("changes neither store when the runner %s while it asks", async (_, edit) => {
+    const { run, whileItAsks, archive, documents, stores } = scratch();
+    run("--yes");
+    writeFileSync(join(archive, WEEK_1), "# Week 1, revised\n");
+    rmSync(join(archive, WEEK_2));
+    writeFileSync(join(archive, "data/runs.csv"), readFileSync(join(archive, "data/runs.csv"), "utf8").replace(/^2031-01-23.*\n/m, ""));
+    let before = {};
+    const { code, output, error } = await whileItAsks(() => {
+      edit(documents);
+      before = onDisk(stores);
+    });
+    expect(output).toMatch(/The database .*replaced whole/);
+    expect(error).toMatch(/changed while the import was running/);
+    expect(error).toMatch(/hold what they held before/);
+    expect(onDisk(stores)).toEqual(before);
+    expect(code).toBe(1);
   });
 
   it("asks nothing when there's nothing to change", () => {

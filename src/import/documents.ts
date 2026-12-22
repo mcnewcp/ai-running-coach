@@ -127,19 +127,22 @@ function clashes(paths: string[]): string[] {
   });
 }
 
-/**
- * Makes the changes of `plan`, and no others. Fails, before the first one, if
- * a document it's about has changed since: the runner may have edited it.
- */
-export async function applyDocuments(vault: DocumentStore, plan: DocumentsPlan): Promise<DocumentsReport> {
-  const { write, replace, remove, unchanged, ...issues } = plan;
-  const pathsOf = (documents: { path: string }[]) => documents.map(({ path }) => path);
+const pathsOf = (documents: { path: string }[]): string[] => documents.map(({ path }) => path);
+
+/** Fails if a document `plan` is about has changed since it was made: the runner may have edited it. */
+export async function checkDocuments(vault: DocumentReader, { write, replace, remove }: DocumentsPlan): Promise<void> {
   const now = new Map((await listDocuments(vault, "")).map(({ path, version }) => [path, version]));
   const changed = [
     ...pathsOf([...replace, ...remove].filter(({ path, version }) => now.get(path) !== version)),
     ...pathsOf(write).filter((path) => now.has(path)),
   ];
   if (changed.length > 0) throw new DomainError(`These documents changed while the import was running: ${changed.join(", ")}.`);
+}
+
+/** Makes the changes of `plan`, and no others. Fails, before the first one, if `checkDocuments` does. */
+export async function applyDocuments(vault: DocumentStore, plan: DocumentsPlan): Promise<DocumentsReport> {
+  const { write, replace, remove, unchanged, ...issues } = plan;
+  await checkDocuments(vault, plan);
 
   // First, because a new document may differ only by case from one that goes.
   for (const { path, version } of remove) {
