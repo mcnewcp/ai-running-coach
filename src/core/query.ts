@@ -1,8 +1,9 @@
 import { DomainError } from "./errors";
+import type { Database } from "./stores";
 
-// Read-only analysis queries over the structured Athlete Record. D1 has no
-// read-only mode, and it runs every statement in a string it's given, so a
-// query is guarded in layers:
+// Read-only analysis queries over the structured Athlete Record. The core
+// doesn't rely on the database having a read-only mode, or on it running only
+// one statement of a string, so a query is guarded in layers:
 //
 // 1. `checkReadOnly` scans it as SQLite does (strings, quoted names and
 //    comments) and rejects anything but one SELECT (or WITH … SELECT)
@@ -14,7 +15,8 @@ import { DomainError } from "./errors";
 // 2. The checked query runs as a subquery, `SELECT * FROM (<query>)`, where
 //    SQLite's grammar only admits a SELECT: a write, a PRAGMA or a second
 //    statement there is a syntax error, so nothing runs.
-// 3. D1 itself refuses ATTACH and most PRAGMAs (SQLITE_AUTH).
+//
+// The database's adapter may refuse more, e.g. by opening it read-only.
 
 /** The most rows a query returns. */
 export const MAX_QUERY_ROWS = 1000;
@@ -31,23 +33,23 @@ export type QueryResult = {
  * Athlete Record and returns at most MAX_QUERY_ROWS rows. Fails, running
  * nothing, if `sql` is anything else.
  */
-export async function runQuery(db: D1Database, sql: string): Promise<QueryResult> {
+export async function runQuery(db: Database, sql: string): Promise<QueryResult> {
   const checked = checkReadOnly(sql);
   const prefix = "SELECT * FROM (\n";
   const wrapped = `${prefix}${checked}\n) LIMIT ${MAX_QUERY_ROWS + 1}`;
-  let raw: unknown[][];
+  let result: { columns: string[]; rows: unknown[][] };
   try {
-    raw = await db.prepare(wrapped).raw({ columnNames: true });
+    result = await db.select(wrapped);
   } catch (error) {
-    const message = String(error instanceof Error ? error.message : error)
-      .replace(/^D1_ERROR:\s*/, "")
-      .replace(/:\s*SQLITE_\w+$/, "")
-      .replace(/at offset (\d+)/, (_, offset: string) => `at offset ${Math.max(0, Number(offset) - prefix.length)}`);
+    const message = String(error instanceof Error ? error.message : error).replace(
+      /at offset (\d+)/,
+      (_, offset: string) => `at offset ${Math.max(0, Number(offset) - prefix.length)}`,
+    );
     throw new DomainError(`The query failed: ${message}`);
   }
-  const [columns = [], ...rows] = raw;
+  const { columns, rows } = result;
   return {
-    columns: columns as string[],
+    columns,
     rows: rows.slice(0, MAX_QUERY_ROWS),
     truncated: rows.length > MAX_QUERY_ROWS,
   };

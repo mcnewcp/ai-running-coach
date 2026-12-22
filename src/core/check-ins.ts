@@ -2,6 +2,7 @@ import { parseDate } from "./calendar";
 import { DomainError } from "./errors";
 import { placeDate } from "./programs";
 import { type Attributed, checkNumber, HEART_RATE, merge, optionalText, RATING } from "./records";
+import type { Database } from "./stores";
 
 // Daily Check-ins: the runner's morning wellness report for one day. There's
 // at most one per date: a later report for the same date updates it.
@@ -42,7 +43,7 @@ const COLUMNS = ["date", ...MEASURES.map(([, column]) => column), "notes"];
  * Records the Daily Check-in for a date, or merges the report into the
  * date's existing one. Fails if no Phase covers the date.
  */
-export async function logCheckIn(db: D1Database, input: CheckInInput): Promise<CheckInWrite> {
+export async function logCheckIn(db: Database, input: CheckInInput): Promise<CheckInWrite> {
   const date = parseDate(input.date);
   const { program, phase } = await placeDate(db, date);
   const current = await findCheckIn(db, date);
@@ -60,7 +61,7 @@ export async function logCheckIn(db: D1Database, input: CheckInInput): Promise<C
 }
 
 /** Deletes the Daily Check-in for a date. Returns what was deleted. */
-export async function deleteCheckIn(db: D1Database, date: string): Promise<{ deleted: CheckIn }> {
+export async function deleteCheckIn(db: Database, date: string): Promise<{ deleted: CheckIn }> {
   parseDate(date);
   const checkIn = await findCheckIn(db, date);
   if (!checkIn) throw new DomainError(`There's no Daily Check-in for ${date}.`);
@@ -76,7 +77,7 @@ function check(checkIn: CheckIn): CheckIn {
 
 // --- Storage -----------------------------------------------------------------
 
-async function findCheckIn(db: D1Database, date: string): Promise<CheckIn | null> {
+async function findCheckIn(db: Database, date: string): Promise<CheckIn | null> {
   const row = await db.prepare("SELECT * FROM check_ins WHERE date = ?").bind(date).first<Record<string, unknown>>();
   if (!row) return null;
   const checkIn = { date: row.date, notes: row.notes } as CheckIn;

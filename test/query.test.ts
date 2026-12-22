@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { offSeason } from "./fixtures";
-import { callTool, callToolExpectingError, connect, resetDatabase } from "./mcp";
+import { callTool, callToolExpectingError, connect, resetDatabase, stores } from "./mcp";
 
 // All Programs, Runs and Shoes here are synthetic.
 
@@ -165,14 +165,10 @@ describe("query", () => {
       ]),
     );
 
-    const tables = await callTool(client, "query", {
-      sql: `SELECT name FROM sqlite_master WHERE type = 'table'
-            AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name`,
-    });
     const actual = new Map<string, string[]>();
-    for (const [table] of tables.rows as string[][]) {
+    for (const table of await stores.db.tables()) {
       const columns = await callTool(client, "query", { sql: `SELECT name FROM pragma_table_info('${table}') ORDER BY cid` });
-      actual.set(table!, (columns.rows as string[][]).map(([name]) => name!));
+      actual.set(table, (columns.rows as string[][]).map(([name]) => name!));
     }
     expect(Object.fromEntries(documented)).toEqual(Object.fromEntries(actual));
   });

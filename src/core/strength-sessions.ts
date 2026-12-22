@@ -2,6 +2,7 @@ import { parseDate } from "./calendar";
 import { DomainError } from "./errors";
 import { placeDate } from "./programs";
 import { type Attributed, checkNumber, notFound, optionalText, requiredText } from "./records";
+import type { Database, SqlValue, Statement } from "./stores";
 
 // Strength Sessions: one completed gym session, made up of one entry per
 // exercise performed. Belongs to a Phase by its date (ADR 0003).
@@ -59,7 +60,7 @@ export type StrengthSessionCorrection = {
 export type StrengthSessionWrite = Attributed & { strengthSession: StrengthSession };
 
 /** Records a Strength Session. Fails if no Phase covers its date. */
-export async function logStrengthSession(db: D1Database, input: StrengthSessionInput): Promise<StrengthSessionWrite> {
+export async function logStrengthSession(db: Database, input: StrengthSessionInput): Promise<StrengthSessionWrite> {
   const session = toSession(0, input);
   const { program, phase } = await placeDate(db, session.date);
   // One transaction: the new session has the highest id, so its entries can find it.
@@ -69,7 +70,7 @@ export async function logStrengthSession(db: D1Database, input: StrengthSessionI
       .bind(session.date, session.sessionType, session.notes),
     ...insertEntries(db, "(SELECT MAX(id) FROM strength_sessions)", session.entries),
   ]);
-  session.id = (inserted!.results[0] as { id: number }).id;
+  session.id = (inserted![0] as { id: number }).id;
   return { strengthSession: session, program, phase };
 }
 
@@ -78,7 +79,7 @@ export async function logStrengthSession(db: D1Database, input: StrengthSessionI
  * if given, replaces the whole list. Fails if no Phase covers the new date.
  */
 export async function updateStrengthSession(
-  db: D1Database,
+  db: Database,
   correction: StrengthSessionCorrection,
 ): Promise<StrengthSessionWrite> {
   const current = await loadSession(db, correction.id);
@@ -100,7 +101,7 @@ export async function updateStrengthSession(
 }
 
 /** Deletes a Strength Session and its entries. Returns what was deleted. */
-export async function deleteStrengthSession(db: D1Database, id: number): Promise<{ deleted: StrengthSession }> {
+export async function deleteStrengthSession(db: Database, id: number): Promise<{ deleted: StrengthSession }> {
   const session = await loadSession(db, id);
   await db.prepare("DELETE FROM strength_sessions WHERE id = ?").bind(id).run();
   return { deleted: session };
@@ -144,7 +145,7 @@ type EntryRow = {
   notes: string | null;
 };
 
-async function loadSession(db: D1Database, id: number): Promise<StrengthSession> {
+async function loadSession(db: Database, id: number): Promise<StrengthSession> {
   const row = await db.prepare("SELECT * FROM strength_sessions WHERE id = ?").bind(id).first<SessionRow>();
   if (!row) notFound("Strength Session", id);
   const entries = await db
@@ -156,7 +157,7 @@ async function loadSession(db: D1Database, id: number): Promise<StrengthSession>
     date: row.date,
     sessionType: row.session_type,
     notes: row.notes,
-    entries: entries.results.map((entry) => ({
+    entries: entries.map((entry) => ({
       pattern: entry.pattern,
       exercise: entry.exercise,
       load: entry.load,
@@ -173,11 +174,11 @@ async function loadSession(db: D1Database, id: number): Promise<StrengthSession>
  * its parameters in `params`.
  */
 function insertEntries(
-  db: D1Database,
+  db: Database,
   sessionId: string,
   entries: ExerciseEntry[],
-  ...params: unknown[]
-): D1PreparedStatement[] {
+  ...params: SqlValue[]
+): Statement[] {
   return entries.map((entry, position) =>
     db
       .prepare(

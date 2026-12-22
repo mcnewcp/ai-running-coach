@@ -1,8 +1,7 @@
-import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ArchiveSource, mirrorDocuments, rebuildDocuments, rebuildStructuredRecord } from "../src/import";
 import { archiveFixture, fixture } from "./archive-fixture";
-import { callTool, connect, resetDatabase, resetDocuments } from "./mcp";
+import { callTool, connect, obsidian, remote, resetDatabase, resetDocuments, stores } from "./mcp";
 
 // The import rebuilds R2, the runner's vault, from the same checkout of the
 // private archive as D1. These tests import the synthetic archive
@@ -20,8 +19,8 @@ afterEach(() => {
 
 /** Imports `archive` the way the import command does: D1, then R2. */
 async function importArchive(archive: ArchiveSource = fixture) {
-  await rebuildStructuredRecord(env.DB, archive);
-  return rebuildDocuments({ db: env.DB, bucket: env.DOCUMENTS }, archive);
+  await rebuildStructuredRecord(stores.db, archive);
+  return rebuildDocuments(stores, archive);
 }
 
 async function read(client: Awaited<ReturnType<typeof connect>>, path: string): Promise<string> {
@@ -249,30 +248,34 @@ describe("the document import", () => {
   it("wipes the vault's documents before rebuilding it, leaving the rest of the bucket alone", async () => {
     const client = await connect();
     await callTool(client, "write_document", { path: "Stray/note.md", content: "# Stray\n", create_only: true });
-    // Obsidian's own settings, synced to the bucket by Remotely Save.
-    await env.DOCUMENTS.put(".obsidian/app.json", "{}");
+    // Obsidian's own settings.
+    await obsidian.save(".obsidian/app.json", "{}");
     await importArchive();
     expect(await callTool(client, "list_documents", { prefix: "Stray/" })).toMatchObject({ documents: [] });
-    // A named exception to the one seam (README, Testing): the tools refuse hidden paths, so read R2 directly.
-    expect(await env.DOCUMENTS.get(".obsidian/app.json")).not.toBeNull();
+    // A named exception to the one seam (README, Testing): the tools refuse hidden paths, so read the vault directly.
+    expect(await obsidian.read(".obsidian/app.json")).not.toBeNull();
   });
 
   it("copies the rebuilt vault to another bucket, as the remote target needs, wiping its documents first", async () => {
     await importArchive();
-    // Stands in for the remote bucket: it has a stray document and Obsidian's settings.
-    const remote = env.REMOTE_DOCUMENTS;
-    await remote.put("Stray/note.md", "# Stray\n");
-    await remote.put(".obsidian/app.json", "{}");
+    // The remote one has a stray document and Obsidian's settings.
+    await remote.vault.save("Stray/note.md", "# Stray\n");
+    await remote.vault.save(".obsidian/app.json", "{}");
 
-    await mirrorDocuments(env.DOCUMENTS, remote);
+    await mirrorDocuments(stores.documents, remote.documents);
 
-    const listing = async (bucket: R2Bucket) => {
-      const { objects } = await bucket.list();
-      return Promise.all(objects.map(async (o) => [o.key, o.etag, await (await bucket.get(o.key))!.text()]));
-    };
-    const local = await listing(env.DOCUMENTS);
+    const local = await obsidian.files();
     expect(local).toHaveLength(10);
-    expect(await listing(remote)).toEqual([[".obsidian/app.json", expect.any(String), "{}"], ...local]);
+    expect(await remote.vault.files()).toEqual([[".obsidian/app.json", expect.any(String), "{}"], ...local]);
+  });
+
+  it("copies a document exactly as stored, even one that starts with a byte order mark", async () => {
+    await obsidian.save("Resources/synthetic-byte-order-mark.md", "\uFEFF# Synthetic\n");
+    await mirrorDocuments(stores.documents, remote.documents);
+    const [[path, version] = []] = await obsidian.files();
+    expect(path).toBe("Resources/synthetic-byte-order-mark.md");
+    // The version comes from the stored bytes.
+    expect((await remote.vault.files()).map((file) => file.slice(0, 2))).toContainEqual([path, version]);
   });
 
   it("gives identical results when run twice", async () => {

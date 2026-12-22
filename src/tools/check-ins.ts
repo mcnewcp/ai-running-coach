@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { deleteCheckIn, logCheckIn } from "../core/check-ins";
+import type { Stores } from "../core/stores";
 import { attributed, attribution, date, number, structured, text } from "./shared";
 
 /** The Daily Check-in tools: the runner's morning wellness report, at most one per date. */
-export function registerCheckInTools(server: McpServer, env: Env) {
-  const db = env.DB;
+export function registerCheckInTools(server: McpServer, { db }: Stores) {
   const rating = (what: string) => number(`${what}, 0-10`);
   const checkInSchema = z.object({
     date: z.string(),

@@ -1,16 +1,8 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { callTool, callToolExpectingError, connect } from "./mcp";
+import { callTool, callToolExpectingError, connect, obsidian } from "./mcp";
 
 // Every document here is synthetic. Storage is shared by the tests in this
 // file, so each test uses its own paths.
-
-/**
- * The runner's Obsidian vault. Remotely Save syncs it with the R2 bucket
- * directly, not through the tools, so it's the one thing here that touches the
- * bucket.
- */
-const obsidian = env.DOCUMENTS;
 
 describe("documents", () => {
   it("creates a new document and reads it back with its version", async () => {
@@ -91,7 +83,7 @@ describe("documents", () => {
         content: "# Week 3\n",
         create_only: true,
       });
-      // The runner deletes it in Obsidian; Remotely Save deletes it from R2.
+      // The runner deletes it in Obsidian.
       await obsidian.delete(path);
 
       const result = await callTool(client, "write_document", {
@@ -103,6 +95,17 @@ describe("documents", () => {
       expect(result.message).toMatch(/no longer exists/);
       expect(await callToolExpectingError(client, "read_document", { path })).toMatch(/no document/);
     });
+  });
+
+  it("leaves out the byte order mark a file saved elsewhere may start with", async () => {
+    const client = await connect();
+    const path = "Resources/synthetic-byte-order-mark.md";
+    await obsidian.save(path, "\uFEFF# Synthetic\n");
+    const read = await callTool(client, "read_document", { path });
+    expect(read.content).toBe("# Synthetic\n");
+    expect(
+      await callTool(client, "write_document", { path, content: "# Other\n", create_only: true }),
+    ).toMatchObject({ status: "conflict", content: "# Synthetic\n", version: read.version });
   });
 
   describe("a write", () => {
@@ -180,10 +183,10 @@ describe("documents", () => {
       const client = await connect();
       const folder = "Programs/2026-07-synthetic-hidden";
       await callTool(client, "write_document", { path: `${folder}/plan.md`, content: "# Plan\n", create_only: true });
-      // Synced by Remotely Save from the vault, not written by the coach.
-      await obsidian.put(`${folder}/chart.png`, "synthetic image");
-      await obsidian.put(`${folder}/.trash/old.md`, "# Old\n");
-      await obsidian.put(".obsidian/workspace.md", "# Synthetic\n");
+      // Already in the vault, not written by the coach.
+      await obsidian.save(`${folder}/chart.png`, "synthetic image");
+      await obsidian.save(`${folder}/.trash/old.md`, "# Old\n");
+      await obsidian.save(".obsidian/workspace.md", "# Synthetic\n");
 
       const { documents } = await callTool(client, "list_documents", { prefix: folder });
       expect((documents as { path: string }[]).map((d) => d.path)).toEqual([`${folder}/plan.md`]);
@@ -196,7 +199,7 @@ describe("documents", () => {
       const folder = "Programs/2026-08-synthetic-many/Logs";
       const count = 1005; // More than R2 returns in one page.
       await Promise.all(
-        Array.from({ length: count }, (_, i) => obsidian.put(`${folder}/day-${String(i).padStart(4, "0")}.md`, "#\n")),
+        Array.from({ length: count }, (_, i) => obsidian.save(`${folder}/day-${String(i).padStart(4, "0")}.md`, "#\n")),
       );
 
       const { documents } = await callTool(client, "list_documents", { prefix: folder });

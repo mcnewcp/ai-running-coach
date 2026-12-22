@@ -1,6 +1,7 @@
 import { addDays, parseDate } from "./calendar";
 import { checkPath } from "./documents";
 import { DomainError } from "./errors";
+import type { Database, SqlValue } from "./stores";
 
 // Programs and Phases: how the season is structured. Programs tile the
 // calendar and Phases tile their Program, so every day belongs to exactly one
@@ -88,7 +89,7 @@ export type UpsertPhaseInput = Window & {
  * The Program and Phase `date` falls in, or null if no Phase covers it. Use
  * it to attribute any dated record.
  */
-export async function findPlacement(db: D1Database, date: string): Promise<Placement | null> {
+export async function findPlacement(db: Database, date: string): Promise<Placement | null> {
   parseDate(date);
   const row = await db
     .prepare(
@@ -107,7 +108,7 @@ export async function findPlacement(db: D1Database, date: string): Promise<Place
  * The Program and Phase `date` falls in. Fails with a clear message if no
  * Phase covers it: use it to validate a dated record before writing it.
  */
-export async function placeDate(db: D1Database, date: string): Promise<Placement> {
+export async function placeDate(db: Database, date: string): Promise<Placement> {
   const placement = await findPlacement(db, date);
   if (placement) return placement;
   const span = await db
@@ -120,12 +121,12 @@ export async function placeDate(db: D1Database, date: string): Promise<Placement
 }
 
 /** Every Program, with its Phases, in date order. */
-export async function listPrograms(db: D1Database): Promise<Program[]> {
+export async function listPrograms(db: Database): Promise<Program[]> {
   return loadPrograms(db);
 }
 
 /** The Program named `name`, with its Phases, or null if there's none. */
-export async function findProgram(db: D1Database, name: string): Promise<Program | null> {
+export async function findProgram(db: Database, name: string): Promise<Program | null> {
   return (await loadPrograms(db, "WHERE name = ?", [name]))[0] ?? null;
 }
 
@@ -142,7 +143,7 @@ export async function findProgram(db: D1Database, name: string): Promise<Program
  * layout rules. Returns the Program and any neighbours that moved.
  */
 export async function upsertProgram(
-  db: D1Database,
+  db: Database,
   input: ProgramInput,
 ): Promise<{ program: Program; adjusted: Program[] }> {
   const window = parseWindow(input, `Program ${input.name}`);
@@ -209,7 +210,7 @@ export async function upsertProgram(
  * whole Program and any neighbouring Phases that moved.
  */
 export async function upsertPhase(
-  db: D1Database,
+  db: Database,
   input: UpsertPhaseInput,
 ): Promise<{ program: Program; adjusted: Phase[] }> {
   const window = parseWindow(input, `Phase ${input.name}`);
@@ -453,24 +454,24 @@ type PhaseRow = {
   plan_path: string | null;
 };
 
-async function loadPrograms(db: D1Database, where = "", params: unknown[] = []): Promise<Program[]> {
+async function loadPrograms(db: Database, where = "", params: SqlValue[] = []): Promise<Program[]> {
   const programs = await db
     .prepare(`SELECT * FROM programs ${where} ORDER BY start_date`)
     .bind(...params)
     .all<ProgramRow>();
-  if (programs.results.length === 0) return [];
-  const ids = programs.results.map((p) => p.id);
+  if (programs.length === 0) return [];
+  const ids = programs.map((p) => p.id);
   const phases = await db
     .prepare(`SELECT * FROM phases WHERE program_id IN (${ids.map(() => "?").join(", ")}) ORDER BY start_date`)
     .bind(...ids)
     .all<PhaseRow>();
-  return programs.results.map((row) => ({
+  return programs.map((row) => ({
     name: row.name,
     kind: row.kind,
     startDate: row.start_date,
     endDate: row.end_date,
     aRace: row.a_race_name === null ? null : { name: row.a_race_name, date: row.end_date },
-    phases: phases.results
+    phases: phases
       .filter((phase) => phase.program_id === row.id)
       .map((phase) => ({
         name: phase.name,
@@ -499,8 +500,8 @@ const DATED_RECORDS = [
  * Programs tile the calendar and Phases tile their Program, so the Phases
  * cover exactly the days from the first Program's start to the last's end.
  */
-async function checkNothingStranded(db: D1Database, changed: Program[]): Promise<void> {
-  const { results } = await db
+async function checkNothingStranded(db: Database, changed: Program[]): Promise<void> {
+  const results = await db
     .prepare("SELECT name, start_date AS startDate, end_date AS endDate FROM programs")
     .all<Window & { name: string }>();
   if (results.length === 0) return;
@@ -510,7 +511,7 @@ async function checkNothingStranded(db: D1Database, changed: Program[]): Promise
   });
   const before = span(results);
   const after = span([...results.filter((p) => !changed.some((c) => c.name === p.name)), ...changed]);
-  const { results: stranded } = await db
+  const stranded = await db
     .prepare(
       DATED_RECORDS.map(
         ([table], index) =>
@@ -537,7 +538,7 @@ async function checkNothingStranded(db: D1Database, changed: Program[]): Promise
  * Writes Programs and their whole Phase layouts, all or nothing. Fails,
  * writing nothing, if that would strand a record outside every Phase.
  */
-async function savePrograms(db: D1Database, programs: Program[]): Promise<void> {
+async function savePrograms(db: Database, programs: Program[]): Promise<void> {
   await checkNothingStranded(db, programs);
   const programId = "(SELECT id FROM programs WHERE name = ?)";
   await db.batch(

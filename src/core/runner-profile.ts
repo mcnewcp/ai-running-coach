@@ -1,6 +1,7 @@
 import { ianaTimezone, TIMEZONE_HINT } from "./calendar";
 import { type Document, findDocument } from "./documents";
 import { DomainError } from "./errors";
+import type { DocumentStore } from "./stores";
 
 /** Where the Runner Profile lives in the vault (README, "Documents"). */
 export const RUNNER_PROFILE_PATH = "Runner Profile.md";
@@ -15,8 +16,8 @@ export type RunnerProfile = Document & {
 };
 
 /** Reads the Runner Profile, or returns null if the vault doesn't have one yet. */
-export async function readRunnerProfile(bucket: R2Bucket): Promise<RunnerProfile | null> {
-  const document = await findDocument(bucket, RUNNER_PROFILE_PATH);
+export async function readRunnerProfile(documents: DocumentStore): Promise<RunnerProfile | null> {
+  const document = await findDocument(documents, RUNNER_PROFILE_PATH);
   if (document === null) return null;
   return { ...document, properties: frontmatterProperties(document.content) };
 }

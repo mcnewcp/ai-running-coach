@@ -1,9 +1,10 @@
 import { DomainError } from "./errors";
+import type { DocumentStore, WriteCondition } from "./stores";
 
 /**
- * The unstructured Athlete Record: markdown documents in R2, laid out as the
- * runner's Obsidian vault (README, "Documents"). A document's path is its R2
- * key and its Obsidian path.
+ * The unstructured Athlete Record: markdown documents in the document store,
+ * laid out as the runner's Obsidian vault (README, "Documents"). A document's
+ * path is its Obsidian path.
  */
 
 /** A document and the version it was read at. */
@@ -66,7 +67,7 @@ export type DocumentEntry = { path: string; version: string };
  * empty), sorted by path. Anything that isn't a document, like Obsidian's
  * `.obsidian/` settings or an image, is left out.
  */
-export async function listDocuments(bucket: R2Bucket, prefix: string): Promise<DocumentEntry[]> {
+export async function listDocuments(store: DocumentStore, prefix: string): Promise<DocumentEntry[]> {
   // A trailing `/` (or nothing at all) is fine: "everything in this folder".
   const segments = prefix === "" ? [] : prefix.split("/");
   if (segments.at(-1) === "" && segments.length > 1) segments.pop();
@@ -75,38 +76,28 @@ export async function listDocuments(bucket: R2Bucket, prefix: string): Promise<D
     throw new DomainError(`"${prefix}" is not a valid prefix: ${problem}. Example: "Programs/2026-01-base/Plans/".`);
   }
 
-  const documents: DocumentEntry[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await bucket.list({ prefix, cursor });
-    for (const object of page.objects) {
-      if (pathProblem(object.key) === undefined) documents.push({ path: object.key, version: object.etag });
-    }
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor !== undefined);
-  return documents;
+  return (await store.list(prefix)).filter(({ path }) => pathProblem(path) === undefined);
 }
 
 /** Reads the document at `path`, or fails if there isn't one. */
-export async function readDocument(bucket: R2Bucket, path: string): Promise<Document> {
-  const document = await findDocument(bucket, path);
+export async function readDocument(store: DocumentStore, path: string): Promise<Document> {
+  const document = await findDocument(store, path);
   if (document === null) throw new DomainError(`There's no document at "${path}".`);
   return document;
 }
 
 /** Reads the document at `path`, or returns null if there isn't one. */
-export async function findDocument(bucket: R2Bucket, path: string): Promise<Document | null> {
+export async function findDocument(store: DocumentStore, path: string): Promise<Document | null> {
   checkPath(path);
-  const object = await bucket.get(path);
-  if (object === null) return null;
-  return { path, content: await object.text(), version: object.etag };
+  const stored = await store.read(path);
+  if (stored === null) return null;
+  return { path, content: withoutByteOrderMark(stored.content), version: stored.version };
 }
 
-/**
- * When a write may go ahead: only if no document exists yet, or only if the
- * document is still at the version the caller read.
- */
-export type WriteCondition = { createOnly: true } | { expectedVersion: string };
+/** `content` without the byte order mark some editors start a file with: it isn't part of the text. */
+function withoutByteOrderMark(content: string): string {
+  return content.replace(/^\uFEFF/, "");
+}
 
 /**
  * The condition a write asks for: `createOnly: true` to create a document, or
@@ -128,10 +119,10 @@ export function writeCondition(request: { createOnly?: boolean; expectedVersion?
  * Writes the document at `path` if `condition` holds, else writes nothing and
  * returns a conflict with the current document, so the caller can merge and
  * retry. This is what keeps the runner's Obsidian edits from being silently
- * overwritten (ADR 0002).
+ * overwritten (ADR 0005). The store checks the condition as it writes.
  */
 export async function writeDocument(
-  bucket: R2Bucket,
+  store: DocumentStore,
   request: { path: string; content: string; condition: WriteCondition },
 ): Promise<WriteResult> {
   const { path, condition } = request;
@@ -142,15 +133,10 @@ export async function writeDocument(
       `"${condition.expectedVersion}" is not a document version. Use the version returned when you read the document.`,
     );
   }
-  const object = await bucket.put(path, request.content, {
-    httpMetadata: { contentType: "text/markdown; charset=utf-8" },
-    // R2 checks the condition and writes atomically, so an edit synced from
-    // Obsidian between the check and the write can't be lost.
-    onlyIf: createOnly ? { etagDoesNotMatch: "*" } : { etagMatches: condition.expectedVersion },
-  });
-  if (object !== null) return { status: "written", path, version: object.etag };
+  const result = await store.write(path, request.content, condition);
+  if (result.status === "written") return { status: "written", path, version: result.version };
 
-  const current = await bucket.get(path);
+  const { current } = result;
   const why = createOnly
     ? "already exists"
     : current === null
@@ -160,7 +146,7 @@ export async function writeDocument(
     status: "conflict",
     path,
     message: `"${path}" ${why}. Nothing was written.`,
-    content: current === null ? null : await current.text(),
-    version: current?.etag ?? null,
+    content: current === null ? null : withoutByteOrderMark(current.content),
+    version: current?.version ?? null,
   };
 }

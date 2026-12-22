@@ -2,6 +2,7 @@ import { listDocuments, writeDocument } from "../core/documents";
 import { listPrograms } from "../core/programs";
 import { listRaceResults } from "../core/race-results";
 import { RUNNER_PROFILE_PATH } from "../core/runner-profile";
+import type { Database, DocumentStore, Stores } from "../core/stores";
 import { type ArchiveSource, readRequired } from "./archive";
 import {
   CHECK_INS_PATH,
@@ -17,11 +18,11 @@ import { STRUCTURE_PATH } from "./structure";
 import { type Excerpt, findSection, type Link, relevel, replaceLinks, wholeFile } from "./markdown";
 import { type LinkTarget, type Part, readVaultConfig, VAULT_CONFIG_PATH } from "./vault-config";
 
-// The document half of the re-runnable import: rebuilds the runner's vault in
-// R2 (README, "Documents") from the same archive checkout as D1. It wipes the
-// vault's documents and writes each one through the domain core, rewriting
-// links that pointed into the archive's layout. It's deterministic: running
-// it twice gives identical documents.
+// The document half of the re-runnable import: rebuilds the runner's vault
+// (README, "Documents") from the same archive checkout as the structured
+// record. It wipes the vault's documents and writes each one through the
+// domain core, rewriting links that pointed into the archive's layout. It's
+// deterministic: running it twice gives identical documents.
 
 /** What the document import did. */
 export type DocumentsReport = {
@@ -38,7 +39,7 @@ export type DocumentsReport = {
 /** The archive's Program folders, each with plans/ and logs/ inside. */
 const PROGRAMS = "programs/";
 
-/** The records a legacy data file held, now in the structured record (D1). */
+/** The records a legacy data file held, now in the structured record. */
 const STRUCTURED: Record<string, string> = {
   [RUNS_PATH]: "Runs",
   [PREBUILD_RUNS_PATH]: "Runs",
@@ -56,10 +57,7 @@ type Piece = { from: string; excerpt: Excerpt };
 type Draft = { path: string; pieces: Piece[]; compose: (bodies: string[]) => string };
 
 /** Wipes the vault's documents and rebuilds them from the archive. */
-export async function rebuildDocuments(
-  store: { db: D1Database; bucket: R2Bucket },
-  archive: ArchiveSource,
-): Promise<DocumentsReport> {
+export async function rebuildDocuments(stores: Stores, archive: ArchiveSource): Promise<DocumentsReport> {
   const report: DocumentsReport = { written: [], unrewrittenLinks: [], missing: [], warnings: [] };
   const config = readVaultConfig(archive);
   const drafts: Draft[] = [];
@@ -126,7 +124,7 @@ export async function rebuildDocuments(
       return target;
     });
 
-  await wipe(store.bucket);
+  await wipe(stores.documents);
   const seen = new Set<string>();
   for (const draft of drafts.sort((a, b) => compare(a.path, b.path))) {
     if (seen.has(draft.path)) {
@@ -138,11 +136,11 @@ export async function rebuildDocuments(
     }
     seen.add(draft.path);
     const content = draft.compose(draft.pieces.map((piece) => rewrite(piece, draft.path).join("\n")));
-    const result = await writeDocument(store.bucket, { path: draft.path, content, condition: { createOnly: true } });
+    const result = await writeDocument(stores.documents, { path: draft.path, content, condition: { createOnly: true } });
     if (result.status !== "written") throw new Error(`Couldn't write ${draft.path}: ${result.message}`);
     report.written.push(draft.path);
   }
-  report.missing.push(...(await unresolvedLinks(store.db, new Set(report.written))));
+  report.missing.push(...(await unresolvedLinks(stores.db, new Set(report.written))));
   return report;
 }
 
@@ -150,7 +148,7 @@ export async function rebuildDocuments(
  * The structured record's links into the vault that don't resolve: a Phase's
  * Plan or a Race Result's narrative that isn't among the `written` paths.
  */
-async function unresolvedLinks(db: D1Database, written: Set<string>): Promise<DocumentsReport["missing"]> {
+async function unresolvedLinks(db: Database, written: Set<string>): Promise<DocumentsReport["missing"]> {
   const missing = (path: string | null): path is string => path !== null && !written.has(path);
   const plans = (await listPrograms(db)).flatMap((program) =>
     program.phases
@@ -258,16 +256,17 @@ function readPart(archive: ArchiveSource, part: Part): Excerpt | null {
 
 /**
  * Makes `to`'s documents an exact copy of `from`'s: wipes them, copies every
- * document across, then checks both list the same paths and versions (R2's
- * version is the content's MD5, so equal versions mean equal content).
- * Anything in `to` that isn't a document is left alone.
+ * document across, then checks both list the same paths and versions (equal
+ * versions mean equal content). Anything in `to` that isn't a document is left
+ * alone.
  */
-export async function mirrorDocuments(from: R2Bucket, to: R2Bucket): Promise<void> {
+export async function mirrorDocuments(from: DocumentStore, to: DocumentStore): Promise<void> {
   await wipe(to);
   const documents = await listDocuments(from, "");
   for (const { path } of documents) {
-    const object = (await from.get(path))!;
-    await to.put(path, await object.arrayBuffer(), { httpMetadata: object.httpMetadata });
+    // Straight between the stores, so the content is copied exactly as stored.
+    const { content } = (await from.read(path))!;
+    await to.write(path, content, { createOnly: true });
   }
   const copied = await listDocuments(to, "");
   if (JSON.stringify(copied) !== JSON.stringify(documents)) {
@@ -276,14 +275,11 @@ export async function mirrorDocuments(from: R2Bucket, to: R2Bucket): Promise<voi
 }
 
 /**
- * Deletes every document in the vault. Anything else in the bucket, like the
- * Obsidian settings Remotely Save syncs, is left alone.
+ * Deletes every document in the vault. Anything else in it, like Obsidian's
+ * settings, is left alone.
  */
-async function wipe(bucket: R2Bucket): Promise<void> {
-  const documents = await listDocuments(bucket, "");
-  for (let i = 0; i < documents.length; i += 1000) {
-    await bucket.delete(documents.slice(i, i + 1000).map((d) => d.path));
-  }
+async function wipe(store: DocumentStore): Promise<void> {
+  await store.delete((await listDocuments(store, "")).map((d) => d.path));
 }
 
 function compare(a: string, b: string): number {

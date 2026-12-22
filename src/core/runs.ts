@@ -5,6 +5,7 @@ import { type WeekStanding, weekStanding } from "./mileage-cap";
 import { placeDate } from "./programs";
 import { type Attributed, checkNumber, HEART_RATE, merge, notFound, optionalText, RATING } from "./records";
 import { checkShoeForRun, getShoe, type Shoe } from "./shoes";
+import type { Database } from "./stores";
 
 // Runs: one completed run each. A Run's Phase and Program are derived from
 // its date (ADR 0003), never stored.
@@ -57,7 +58,7 @@ export type RunEffects = {
 export type RunWrite = Attributed & RunEffects & { run: Run };
 
 /** Records a Run. Fails if no Phase covers its date, or its Shoe is unknown or retired by then. */
-export async function logRun(db: D1Database, input: RunInput): Promise<RunWrite> {
+export async function logRun(db: Database, input: RunInput): Promise<RunWrite> {
   const fields = await checkFields(db, merge<RunFields>({ date: input.date, distance: input.distance, ...EMPTY }, input));
   const row = toRow(fields);
   const columns = Object.keys(row);
@@ -85,7 +86,7 @@ export type RunCorrectionWrite = RunWrite & {
  * Corrects a Run, e.g. a wrong distance, Shoe or date. The same rules as
  * logging apply to the corrected Run. Fails if there's no Run with the id.
  */
-export async function updateRun(db: D1Database, correction: RunCorrection): Promise<RunCorrectionWrite> {
+export async function updateRun(db: Database, correction: RunCorrection): Promise<RunCorrectionWrite> {
   const { id, ...changes } = correction;
   const { id: _, pace: __, ...before } = await getRun(db, id);
   const fields = await checkFields(db, merge(before, changes));
@@ -112,7 +113,7 @@ export async function updateRun(db: D1Database, correction: RunCorrection): Prom
  * Deletes a Run logged by mistake. Returns the deleted Run, and its week and
  * Shoe as they stand without it. Fails if there's no Run with the id.
  */
-export async function deleteRun(db: D1Database, id: number): Promise<RunEffects & { deleted: Run }> {
+export async function deleteRun(db: Database, id: number): Promise<RunEffects & { deleted: Run }> {
   const run = await getRun(db, id);
   await db.prepare("DELETE FROM runs WHERE id = ?").bind(id).run();
   return { deleted: run, ...(await effects(db, run)) };
@@ -124,7 +125,7 @@ export async function deleteRun(db: D1Database, id: number): Promise<RunEffects 
  * `to`.
  */
 export async function listRuns(
-  db: D1Database,
+  db: Database,
   { from, to, limit }: { from?: string; to?: string; limit?: number } = {},
 ): Promise<Run[]> {
   const conditions: string[] = [];
@@ -142,7 +143,7 @@ export async function listRuns(
     sql += " LIMIT ?";
     binds.push(limit);
   }
-  const { results } = await db
+  const results = await db
     .prepare(sql)
     .bind(...binds)
     .all<RunRow>();
@@ -150,18 +151,18 @@ export async function listRuns(
 }
 
 /** The Run with `id`. Fails if there's none. */
-export async function getRun(db: D1Database, id: number): Promise<Run> {
+export async function getRun(db: Database, id: number): Promise<Run> {
   const row = await db.prepare("SELECT * FROM runs WHERE id = ?").bind(id).first<RunRow>();
   if (!row) notFound("Run", id);
   return toRun(row);
 }
 
-async function written(db: D1Database, run: Run): Promise<RunWrite> {
+async function written(db: Database, run: Run): Promise<RunWrite> {
   const { program, phase } = await placeDate(db, run.date);
   return { run, program, phase, ...(await effects(db, run)) };
 }
 
-async function effects(db: D1Database, run: Run): Promise<RunEffects> {
+async function effects(db: Database, run: Run): Promise<RunEffects> {
   return {
     week: await weekStanding(db, run.date),
     shoe: run.shoe === null ? null : await getShoe(db, run.shoe),
@@ -201,7 +202,7 @@ const EMPTY = {
  * reason: no Phase covers the date, the Shoe is unknown or retired by then,
  * or a measure is out of range.
  */
-async function checkFields(db: D1Database, fields: RunFields): Promise<RunFields> {
+async function checkFields(db: Database, fields: RunFields): Promise<RunFields> {
   parseDate(fields.date);
   if (!(Number.isFinite(fields.distance) && fields.distance > 0)) {
     throw new DomainError(`distance must be more than 0 miles, not ${fields.distance}.`);

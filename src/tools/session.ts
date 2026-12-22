@@ -2,12 +2,13 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { WEEKDAYS } from "../core/calendar";
 import { getCoachingContext, RECENT_RUN_DAYS, today } from "../core/session";
+import type { Stores } from "../core/stores";
 import { runSchema, weekStandingSchema } from "./runs";
 import { documentSchema, phaseSchema, programSchema, structured } from "./shared";
 import { shoeSchema } from "./shoes";
 
 /** The session tools: what day it is, and what a coaching session starts from. */
-export function registerSessionTools(server: McpServer, env: Env) {
+export function registerSessionTools(server: McpServer, stores: Stores) {
   server.registerTool(
     "today",
     {
@@ -20,7 +21,7 @@ export function registerSessionTools(server: McpServer, env: Env) {
       outputSchema: localDaySchema,
       annotations: { readOnlyHint: true },
     },
-    async ({ timezone }) => structured(await today(env.DOCUMENTS, new Date(), timezone)),
+    async ({ timezone }) => structured(await today(stores.documents, new Date(), timezone)),
   );
 
   server.registerTool(
@@ -61,8 +62,7 @@ export function registerSessionTools(server: McpServer, env: Env) {
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ timezone }) =>
-      structured(await getCoachingContext({ db: env.DB, bucket: env.DOCUMENTS }, new Date(), timezone)),
+    async ({ timezone }) => structured(await getCoachingContext(stores, new Date(), timezone)),
   );
 }
 

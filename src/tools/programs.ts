@@ -1,10 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { PHASE_KINDS, placeDate, PROGRAM_KINDS, upsertPhase, upsertProgram } from "../core/programs";
+import type { Stores } from "../core/stores";
 import { date, phaseSchema, programSchema, structured } from "./shared";
 
 /** The structure tools: Programs and Phases, and which Phase a date falls in. */
-export function registerProgramTools(server: McpServer, env: Env) {
+export function registerProgramTools(server: McpServer, { db }: Stores) {
   server.registerTool(
     "upsert_program",
     {
@@ -42,7 +43,7 @@ export function registerProgramTools(server: McpServer, env: Env) {
         adjusted: z.array(programSchema).describe("Neighbouring Programs whose windows moved to keep Programs tiling"),
       }),
     },
-    async (input) => structured(await upsertProgram(env.DB, input)),
+    async (input) => structured(await upsertProgram(db, input)),
   );
 
   server.registerTool(
@@ -73,7 +74,7 @@ export function registerProgramTools(server: McpServer, env: Env) {
         adjusted: z.array(phaseSchema).describe("Neighbouring Phases whose windows moved to keep Phases tiling"),
       }),
     },
-    async (input) => structured(await upsertPhase(env.DB, input)),
+    async (input) => structured(await upsertPhase(db, input)),
   );
 
   server.registerTool(
@@ -91,7 +92,7 @@ export function registerProgramTools(server: McpServer, env: Env) {
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ date }) => structured(await placeDate(env.DB, date)),
+    async ({ date }) => structured(await placeDate(db, date)),
   );
 }
 
