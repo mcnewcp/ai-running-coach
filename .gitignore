@@ -3,4 +3,5 @@ node_modules/
 .dev.vars
 *.log
 .claude/worktrees/
+.claude/settings.local.json
 .scratch/
