@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyDocuments, type ArchiveSource, planDocuments, rebuildDocuments, rebuildStructuredRecord } from "../src/import";
+import type { DocumentStore } from "../src/core/stores";
 import { archiveFixture, fixture } from "./archive-fixture";
 import { callTool, connect, obsidian, resetDatabase, resetDocuments, stores } from "./mcp";
 
@@ -271,6 +272,24 @@ describe("the document import", () => {
     const before = await vault();
     await expect(applyDocuments(stores.documents, plan)).rejects.toThrow(/changed while the import was running/);
     expect(await vault()).toEqual(before);
+  });
+
+  it("leaves a document it would remove when the runner edits it at the last moment", async () => {
+    const client = await connect();
+    obsidian.save("Stray/note.md", "# Stray\n");
+    await rebuildStructuredRecord(stores.db, fixture);
+    const plan = await planDocuments(stores.db, stores.documents, fixture);
+    // The edit lands straight after the import has looked at the whole vault for the last time.
+    const vault: DocumentStore = {
+      ...stores.documents,
+      async list(prefix) {
+        const documents = await stores.documents.list(prefix);
+        obsidian.save("Stray/note.md", "# Edited since\n");
+        return documents;
+      },
+    };
+    await expect(applyDocuments(vault, plan)).rejects.toThrow(/Stray\/note\.md.*changed/);
+    expect(await read(client, "Stray/note.md")).toBe("# Edited since\n");
   });
 
   it("gives identical results when run twice", async () => {

@@ -142,7 +142,10 @@ export async function applyDocuments(vault: DocumentStore, plan: DocumentsPlan):
   if (changed.length > 0) throw new DomainError(`These documents changed while the import was running: ${changed.join(", ")}.`);
 
   // First, because a new document may differ only by case from one that goes.
-  await vault.delete(pathsOf(remove));
+  for (const { path, version } of remove) {
+    const { status } = await vault.delete(path, version);
+    if (status === "conflict") throw new DomainError(`${path} changed while the import was running, so it wasn't removed.`);
+  }
   for (const { path, content, version } of [...replace, ...write.map((document) => ({ ...document, version: null }))]) {
     const condition = version === null ? { createOnly: true as const } : { expectedVersion: version };
     const result = await writeDocument(vault, { path, content, condition });

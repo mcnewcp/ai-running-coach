@@ -88,9 +88,9 @@ function readerOf({ inFolder, onTheWay, read, refuseSameName }: Access): Documen
  *   limit are read, listed or replaced;
  * - what it creates is private to the user it runs as.
  *
- * One gap can't be closed: Node has no rename that checks what it replaces, so
- * an edit saved in the instant between an update's last read and its rename is
- * lost. Nothing but those two calls and a comparison is in between.
+ * One gap can't be closed: Node has no rename or delete that checks what's
+ * there, so an edit saved in the instant between the last read and the rename
+ * or the delete is lost. Nothing but those two calls and a comparison is in between.
  *
  * Opening the store clears away writes a crash left staged, so don't open one
  * on a folder another process is writing to: a write it had staged would fail.
@@ -184,18 +184,19 @@ export function folderDocumentStore(folder: string, { onStaged }: { onStaged?: (
           : update(locate(path), bytes, condition.expectedVersion),
       );
     },
-    async delete(paths) {
-      for (const path of paths) {
-        const { folders, name } = locate(path);
-        explained(() =>
-          inFolder(folders, (folder) => {
-            // Like a write, never on what isn't a document.
-            if (!folder?.read(name)) return;
-            unlinkIfThere(folder.at(name));
-            folder.flush();
-          }),
-        );
-      }
+    async delete(path, expectedVersion) {
+      const { folders, name } = locate(path);
+      return explained(() =>
+        inFolder(folders, (folder) => {
+          // Like a write, never on what isn't a document.
+          const bytes = folder?.read(name);
+          if (!folder || !bytes) return { status: "deleted" };
+          if (versionOf(bytes) !== expectedVersion) return { status: "conflict", current: stored(bytes)! };
+          unlinkIfThere(folder.at(name));
+          folder.flush();
+          return { status: "deleted" };
+        }),
+      );
     },
   };
 }

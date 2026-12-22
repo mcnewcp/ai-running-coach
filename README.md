@@ -63,7 +63,7 @@ To connect Claude Code on the same machine, run `claude mcp add --transport http
 The core and the import depend on two interfaces of their own, in [`src/core/stores.ts`](src/core/stores.ts), and never on what runs them. `Stores` is the pair, `{ db, documents }`.
 
 - **`Database`** holds the structured Athlete Record. It prepares SQL statements, runs a batch of them in one transaction, runs a checked `SELECT` for the `query` tool, and lists the record's tables. The core writes SQLite's SQL, so an adapter needs a SQLite database.
-- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. If it doesn't hold, the store writes nothing and returns a conflict with the current document. A version comes from the content, so equal content has an equal version.
+- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. If it doesn't hold, the store writes nothing and returns a conflict with the current document. A delete carries the expected version too. A version comes from the content, so equal content has an equal version.
 
 [`src/adapters/sqlite.ts`](src/adapters/sqlite.ts) implements the first on Node's built-in SQLite, and applies the migrations when it opens the file. It records which ones the database has had in a table of its own, `schema_migrations`. [`src/adapters/folder.ts`](src/adapters/folder.ts) implements the second on a folder that others change too (see [Sharing the vault](#sharing-the-vault)). It needs Linux, with `/proc` mounted, and a filesystem with hard links. To run on something else, write two adapters and an entry point that passes them to `serve`. The core, the tools and the import stay as they are.
 
@@ -158,7 +158,7 @@ A sync client watches the documents folder and the runner edits it from their de
 - **What the server creates is private to its user**: files are `0600` and folders `0700`, the database included. An updated document becomes `0600` too.
 - **No tool deletes or renames a document.** Only the import deletes.
 
-**Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost. Only a comparison happens in between. Creating has no such gap.
+**Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost, and likewise when the import removes a document. Only a comparison happens in between. Creating has no such gap.
 
 If the server was given the folder by a bind mount, as the installed service is, it can't tell whether that followed a symlink, so [the service's unit checks](docs/home-server.md#the-fence) before the server starts. And if the folder is deleted and made again, the server still has the old one. The tools then fail, saying so, until the server is restarted.
 
