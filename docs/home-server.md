@@ -32,7 +32,7 @@ Everything about your machine is in one file outside the repo, `~/.config/ai-run
    ```sh
    install -d -m 0700 ~/.config/ai-running-coach
    install -m 0600 service/coach.conf.example ~/.config/ai-running-coach/coach.conf
-   $EDITOR ~/.config/ai-running-coach/coach.conf
+   "${EDITOR:-nano}" ~/.config/ai-running-coach/coach.conf
    ```
 
 3. **Create the database's folder**, private to you, and the folder to deploy to, which you own. Use the paths you configured:
