@@ -1,46 +1,116 @@
 // The project's single test seam: tests call MCP tools through a real MCP
-// client, over Streamable HTTP, against the Worker's MCP handler running in
-// the Workers runtime with local D1 and R2. OAuth is skipped by calling the
-// handler that sits behind it.
+// client, over Streamable HTTP, against the server that `npm start` runs.
+//
+// Vitest loads this module afresh for each test file, so each file gets its
+// own server, database and documents folder, in a temporary folder that goes
+// when the file's tests are done.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createExecutionContext } from "cloudflare:test";
-import { env } from "cloudflare:workers";
-import { onTestFinished } from "vitest";
-import { mcpApi } from "../src/mcp";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, onTestFinished } from "vitest";
+import { folderDocumentStore } from "../src/adapters/folder";
+import { openDatabase } from "../src/adapters/sqlite";
+import type { Stores } from "../src/core/stores";
+import { serve } from "../src/server";
+
+const temporary = mkdtempSync(join(tmpdir(), "ai-running-coach-test-"));
+
+/** Where this test file's stores are on disk. */
+export const storage = { database: join(temporary, "store/record.sqlite"), documents: join(temporary, "vault") };
+mkdirSync(dirname(storage.database));
+mkdirSync(storage.documents);
+
+const db = openDatabase(storage.database);
+
+let change: (() => void) | undefined;
 
 /**
- * Connects an MCP client to the Worker. The client is closed when the test
- * finishes.
+ * Makes the runner or the sync client act in the middle of a document write:
+ * runs `next` during the next one that gets as far as the disk, when its
+ * content is staged and about to be put in place.
  */
-export async function connect(): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
-    fetch: (input, init) => {
-      const request = new Request(input, init) as Request<unknown, IncomingRequestCfProperties>;
-      // Real incoming requests always carry Host; the MCP handler checks it.
-      request.headers.set("Host", new URL(request.url).host);
-      return mcpApi.fetch(request, env, createExecutionContext());
+export function duringNextWrite(next: () => void): void {
+  change = next;
+  onTestFinished(() => (change = undefined));
+}
+
+/** The stores the tools use, for running the import into them. */
+export const stores: Stores = {
+  db,
+  documents: folderDocumentStore(storage.documents, {
+    onStaged() {
+      const now = change;
+      change = undefined;
+      now?.();
     },
-  });
+  }),
+};
+
+const server = await serve(stores, { host: "127.0.0.1", port: 0 });
+
+/** The server's MCP endpoint. */
+export const url = server.url;
+
+afterAll(async () => {
+  await server.close();
+  db.close();
+  rmSync(temporary, { recursive: true });
+});
+
+/**
+ * Starts another server on the same database and the documents folder
+ * `documents`, as after a restart, and returns its endpoint. It's closed when
+ * the test finishes.
+ */
+export async function serveFolder(documents: string): Promise<URL> {
+  const another = await serve({ db, documents: folderDocumentStore(documents) }, { host: "127.0.0.1", port: 0 });
+  onTestFinished(() => another.close());
+  return another.url;
+}
+
+/**
+ * Runs `use` with a client of a server on the stores at `database` and
+ * `documents`, which another process made. The server is stopped again
+ * afterwards, so that the next process can have them.
+ */
+export async function withServerOn<T>(at: { database: string; documents: string }, use: (client: Client) => Promise<T>): Promise<T> {
+  const db = openDatabase(at.database);
+  try {
+    const another = await serve({ db, documents: folderDocumentStore(at.documents) }, { host: "127.0.0.1", port: 0 });
+    try {
+      return await use(await connect(another.url));
+    } finally {
+      await another.close();
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Connects an MCP client to this test file's server, or to the one at
+ * `endpoint`. The client is closed when the test finishes.
+ */
+export async function connect(endpoint: URL = url): Promise<Client> {
   const client = new Client({ name: "test-client", version: "0.0.0" });
-  await client.connect(transport);
+  await client.connect(new StreamableHTTPClientTransport(endpoint));
   onTestFinished(() => client.close());
   return client;
 }
 
 /**
- * Empties every table in D1, keeping the schema. Storage is shared by the
- * tests in one file, so call it in `beforeEach` when tests need a blank
- * Athlete Record. It names no tables, so it stays out of the schema's way.
+ * Empties every table, keeping the schema. Storage is shared by the tests in
+ * one file, so call it in `beforeEach` when tests need a blank Athlete Record.
+ * It names no tables, so it stays out of the schema's way.
  */
 export async function resetDatabase(): Promise<void> {
-  const { results } = await env.DB.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' " +
-      "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'",
-  ).all<{ name: string }>();
-  if (results.length === 0) return;
-  await env.DB.batch([
-    env.DB.prepare("PRAGMA defer_foreign_keys = on"),
-    ...results.map(({ name }) => env.DB.prepare(`DELETE FROM "${name}"`)),
+  const { db } = stores;
+  const tables = await db.tables();
+  if (tables.length === 0) return;
+  await db.batch([
+    db.prepare("PRAGMA defer_foreign_keys = on"),
+    ...tables.map((name) => db.prepare(`DELETE FROM "${name}"`)),
   ]);
 }
 
@@ -74,16 +144,28 @@ export async function callToolExpectingError(
 }
 
 /**
- * Empties the R2 bucket. Storage is shared by the tests in one file, so call
- * it in `beforeEach` when tests need a blank vault.
+ * Stands in for the runner editing the vault in Obsidian, which reaches the
+ * files directly, with none of the tools' rules about paths or versions.
  */
-export async function resetDocuments(): Promise<void> {
-  let cursor: string | undefined;
-  do {
-    const page = await env.DOCUMENTS.list({ cursor });
-    if (page.objects.length > 0) await env.DOCUMENTS.delete(page.objects.map((object) => object.key));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor !== undefined);
+export const obsidian = {
+  /** Saves a file, new or not, over whatever is there. */
+  save(path: string, content: string): void {
+    const file = join(storage.documents, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  },
+  /** The file's content. Fails if there isn't one. */
+  read: (path: string): string => readFileSync(join(storage.documents, path), "utf8"),
+  /** Deletes the file. Fails if there isn't one. */
+  delete: (path: string): void => rmSync(join(storage.documents, path)),
+};
+
+/**
+ * Empties the vault, hidden files included. Storage is shared by the tests in
+ * one file, so call it in `beforeEach` when tests need a blank vault.
+ */
+export function resetDocuments(): void {
+  for (const name of readdirSync(storage.documents)) rmSync(join(storage.documents, name), { recursive: true });
 }
 
 /**

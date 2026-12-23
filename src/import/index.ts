@@ -5,6 +5,7 @@ import { findPlacement, upsertProgram } from "../core/programs";
 import { logRaceResult } from "../core/race-results";
 import { logRun } from "../core/runs";
 import { addShoe, findShoe, retireShoe } from "../core/shoes";
+import type { Database } from "../core/stores";
 import { logStrengthSession } from "../core/strength-sessions";
 import type { ArchiveSource } from "./archive";
 import {
@@ -20,14 +21,14 @@ import { readStructure, type Structure } from "./structure";
 import { wipe } from "./tables";
 import { type Verification, verify } from "./verify";
 
-// The re-runnable import: rebuilds the structured Athlete Record in D1 from a
-// checkout of the private archive repo. It wipes D1 and writes every record
-// through the domain core, so the import obeys the same rules as the tools.
-// It's deterministic: running it twice gives identical results.
+// The re-runnable import: rebuilds the structured Athlete Record from a
+// checkout of the private archive repo. It wipes the database and writes every
+// record through the domain core, so the import obeys the same rules as the
+// tools. It's deterministic: running it twice gives identical results.
 
-export type { ArchiveSource } from "./archive";
-export { type DocumentsReport, mirrorDocuments, rebuildDocuments } from "./documents";
-export { dumpStatements } from "./tables";
+export { type ArchiveSource, folderArchive } from "./archive";
+export { applyDocuments, checkDocuments, type DocumentsPlan, type DocumentsReport, planDocuments, rebuildDocuments } from "./documents";
+export { countRows, replaceRecord, sameRecord } from "./tables";
 
 /** A record the import couldn't write, and why. */
 export type Unresolved = { record: string; source: string; date: string; reason: string };
@@ -37,15 +38,15 @@ export type Warning = { source: string; message: string };
 
 /** What the import did. */
 export type ImportReport = {
-  /** Records that couldn't be written, e.g. dated outside every Phase. They're not in D1. */
+  /** Records that couldn't be written, e.g. dated outside every Phase. They're not in the database. */
   unresolved: Unresolved[];
   warnings: Warning[];
-  /** Counts and totals in the archive's files against D1's. */
+  /** Counts and totals in the archive's files against the database's. */
   verification: Verification[];
 };
 
-/** Wipes D1 and rebuilds it from the archive. */
-export async function rebuildStructuredRecord(db: D1Database, archive: ArchiveSource): Promise<ImportReport> {
+/** Wipes the database and rebuilds it from the archive. */
+export async function rebuildStructuredRecord(db: Database, archive: ArchiveSource): Promise<ImportReport> {
   const report: ImportReport = { unresolved: [], warnings: [], verification: [] };
   const warn = (source: string, message: string) => report.warnings.push({ source, message });
 
@@ -137,7 +138,7 @@ function sum(values: number[]): number {
  * in, warning where a label disagrees, and once for each label the structure
  * file doesn't map.
  */
-function labelChecker(db: D1Database, structure: Structure, warn: (source: string, message: string) => void) {
+function labelChecker(db: Database, structure: Structure, warn: (source: string, message: string) => void) {
   const unmapped = new Set<string>();
   return async (date: string, labels: Sourced<unknown>["labels"]) => {
     for (const { source, label } of labels) {

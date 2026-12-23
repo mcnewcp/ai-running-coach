@@ -2,7 +2,7 @@
 
 An AI running coach built on Claude. It writes structured training plans, tracks every run, lift and check-in, and adapts training around the runner's goals, health and life, mostly through daily conversations.
 
-This repo holds the **Coaching Framework** (the coaching method, which isn't about any one runner) and the **domain interface**: a remote MCP server that Claude uses to read and write the runner's **Athlete Record**. The Athlete Record itself never lives in this repo. See [ADR 0001](docs/adr/0001-athlete-record-lives-outside-the-repo.md).
+This repo holds the **Coaching Framework** (the coaching method, which isn't about any one runner) and the **domain interface**: an MCP server that Claude uses to read and write the runner's **Athlete Record**. The Athlete Record itself never lives in this repo. See [ADR 0001](docs/adr/0001-athlete-record-lives-outside-the-repo.md).
 
 - The Coaching Framework: [`CLAUDE.md`](CLAUDE.md), which Claude loads as its coaching instructions, and the generic protocols in [`resources/`](resources/)
 - Domain vocabulary: [`GLOSSARY.md`](GLOSSARY.md)
@@ -12,26 +12,69 @@ This repo holds the **Coaching Framework** (the coaching method, which isn't abo
 
 ## The domain interface
 
-A TypeScript [Cloudflare Worker](https://developers.cloudflare.com/workers/) serves the MCP tools over Streamable HTTP on `/mcp` ([ADR 0002](docs/adr/0002-cloudflare-worker-d1-r2-with-obsidian-via-remotely-save.md)). The structured Athlete Record lives in D1 (binding `DB`, schema in [`migrations/`](migrations/)) and the documents in R2 (binding `DOCUMENTS`).
+A TypeScript server on Node.js serves the MCP tools over Streamable HTTP on `/mcp`. It runs on the runner's always-on home machine ([ADR 0005](docs/adr/0005-athlete-record-on-the-runners-home-server.md)). The structured Athlete Record is a SQLite file (schema in [`migrations/`](migrations/)), and the documents are markdown files in a folder.
 
 - [`src/core/`](src/core/): the domain core, which holds the business logic.
-- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, env)`. [`src/mcp.ts`](src/mcp.ts) composes them into the server.
-- [`src/auth/`](src/auth/): OAuth in front of `/mcp`, signing in with GitHub.
-- [`src/index.ts`](src/index.ts): the Worker entry point.
+- [`src/adapters/`](src/adapters/): the core's stores on SQLite and a folder (see [The stores](#the-stores)).
+- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
+- [`src/server.ts`](src/server.ts): serves the MCP server over HTTP.
+- [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts), and [`src/address.ts`](src/address.ts) for where to listen, which `coach` reads too), opens the stores and starts serving.
+- [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it.
 
-### Sign-in
+### Running the server
 
-The Worker is its own OAuth authorization server for MCP clients, built on [`@cloudflare/workers-oauth-provider`](https://github.com/cloudflare/workers-oauth-provider), and GitHub is the identity step. A client like claude.ai registers itself and sends the runner to `/authorize`. That shows a consent page, then hands over to GitHub, and `/callback` gives out a grant only to a GitHub user on the allowlist. The allowlist is `ALLOWED_GITHUB_USERS` in [`wrangler.jsonc`](wrangler.jsonc), a comma-separated list of GitHub usernames. Every `/mcp` request checks it again, so removing someone cuts off the tokens they already hold.
+This is for development. To install the server on the home server, and to update, check or remove it there, see [docs/home-server.md](docs/home-server.md).
 
-The allowlist matches GitHub usernames, which can change, not numeric user ids, which can't. If an allowlisted user renames their GitHub account, the tokens they already hold keep working, and anyone who then registers the old username can sign in. After a rename, update the allowlist straight away.
+Needs Node.js 24 (24.15 or later).
 
-The Worker asks GitHub for no scopes and keeps only the username. OAuth clients, grants and tokens (stored only as hashes) live in KV (binding `OAUTH_KV`). A connection lasts while it's used: it ends after 90 days without any use.
+```sh
+npm install
+npm start   # serves http://127.0.0.1:8787/mcp
+```
+
+The configuration is environment variables. `npm start` also reads them from a `.env` file at the root of the repo, if there is one (it's gitignored). A variable that's already set wins.
+
+| Variable | What it is |
+| --- | --- |
+| `COACH_DATABASE` | The SQLite file. It's created if it isn't there, in a folder that must exist. Required. |
+| `COACH_DOCUMENTS` | The documents folder, which must exist. Required. |
+| `COACH_HOST` | The address to listen on. Default `127.0.0.1`, which only this machine can reach. |
+| `COACH_PORT` | The port to listen on. Default `8787`. |
+
+For development, use made-up stores in `.local/`, which is gitignored (see [Private data on the development machine](#private-data-on-the-development-machine)):
+
+```sh
+mkdir -p .local/vault
+cat > .env <<'EOF'
+COACH_DATABASE=.local/record.sqlite
+COACH_DOCUMENTS=.local/vault
+EOF
+npm run import -- test/fixtures/archive --database .local/record.sqlite --documents .local/vault --yes   # optional: a synthetic runner
+```
+
+When it starts, the server applies any migration in [`migrations/`](migrations/) the database hasn't had, and won't start if one fails. On `SIGTERM` or `SIGINT` it finishes the requests it's serving, closes the database and stops. It won't start while another server or an import uses the same database (see [Sharing the vault](#sharing-the-vault)).
+
+**There's no sign-in.** Whoever can reach the server's address can read and change the whole Athlete Record, so never publish it to the internet, and only listen beyond `127.0.0.1` on a private network whose every machine may use it. So that a web page the runner has open can't reach it either, the server refuses a request whose `Origin` is a web page from anywhere but `localhost`, or whose `Host` is anything but `localhost`, an IP address or `COACH_HOST`.
+
+To connect Claude Code on the same machine, run `claude mcp add --transport http ai-running-coach http://127.0.0.1:8787/mcp`. To call the tools by hand, use the MCP Inspector (`npx @modelcontextprotocol/inspector`) with the Streamable HTTP transport.
+
+### The stores
+
+The core and the import's logic ([`src/import/`](src/import/)) depend on interfaces of their own, in [`src/core/stores.ts`](src/core/stores.ts), and never on what runs them. `Stores` is the pair, `{ db, documents }`.
+
+- **`Database`** holds the structured Athlete Record. It prepares SQL statements, runs a batch of them in one transaction, runs a checked `SELECT` for the `query` tool, and lists the record's tables. The core writes SQLite's SQL, so an adapter needs a SQLite database.
+- **`DocumentStore`** holds the documents. It lists, reads, writes and deletes text files by path. Every write carries its condition: create only, or only at an expected version. If it doesn't hold, the store writes nothing and returns a conflict with the current document. A delete carries the expected version too. A version comes from the content, so equal content has an equal version.
+- **`DocumentReader`** is the part of a `DocumentStore` that changes nothing: listing, reading, and `check`, which fails if a document couldn't be put at a path once certain others are gone. The import plans on one, so a dry run can't change the vault.
+
+[`src/adapters/sqlite.ts`](src/adapters/sqlite.ts) implements the first on Node's built-in SQLite, and applies the migrations when it opens the file. It records which ones the database has had in a table of its own, `schema_migrations`. [`src/adapters/folder.ts`](src/adapters/folder.ts) implements the second on a folder that others change too (see [Sharing the vault](#sharing-the-vault)). It needs Linux, with `/proc` mounted, and a filesystem with hard links.
+
+Two entry points choose the adapters. [`src/main.ts`](src/main.ts) opens both stores and passes them to `serve`. [`scripts/import.ts`](scripts/import.ts), the import command, also uses what the adapters offer besides the stores: a database in memory to build the record in, and ways to look at the real database and folder without changing them. To run on something else, write two adapters and change both entry points. The core, the tools and `src/import/` stay as they are.
 
 ### Time
 
 Record dates are local calendar dates, and weeks run Monday–Sunday over those dates. `today` works out what day it is for the runner, and so do `get_coaching_context` and `check_mileage_cap` (when it isn't given a week). Each uses the **Home Timezone**, the `timezone` property of the Runner Profile (see [Documents](#documents)), unless the coach passes the runner's current IANA timezone, e.g. while they're travelling ([ADR 0004](docs/adr/0004-the-coach-supplies-the-runners-current-timezone.md)). `today` and `get_coaching_context` report the `timezone` they used and its `timezoneSource`: `home` or `given`. Timezone abbreviations like `CST` are rejected.
 
-If no timezone is passed and there's no Runner Profile, or its `timezone` is missing or isn't an IANA timezone, these tools fail with a message saying what to fix. They never guess the day. In the core, `today(bucket, now, timezone?)` in [`src/core/session.ts`](src/core/session.ts) does this, and `homeTimezone(profile)` in [`src/core/runner-profile.ts`](src/core/runner-profile.ts) reads the Home Timezone.
+If no timezone is passed and there's no Runner Profile, or its `timezone` is missing or isn't an IANA timezone, these tools fail with a message saying what to fix. They never guess the day. In the core, `today(documents, now, timezone?)` in [`src/core/session.ts`](src/core/session.ts) does this, and `homeTimezone(profile)` in [`src/core/runner-profile.ts`](src/core/runner-profile.ts) reads the Home Timezone.
 
 ### Starting a coaching session
 
@@ -64,19 +107,21 @@ Each of these is dated, so each write returns the record with the Program and Ph
 
 ### Analysis
 
-`query(sql)` runs one read-only SQL `SELECT` (or `WITH … SELECT`) against the structured Athlete Record in D1, so the coach can answer ad-hoc questions without a tool for each. It returns the `columns`, up to 1,000 `rows` and whether it `truncated` the rest. Its tool description documents the schema, one `- table(columns): notes` line per table, and a test checks those lines match the database. So when a migration changes the schema, update `SCHEMA` in [`src/tools/query.ts`](src/tools/query.ts) too.
+`query(sql)` runs one read-only SQL `SELECT` (or `WITH … SELECT`) against the structured Athlete Record, so the coach can answer ad-hoc questions without a tool for each. It returns the `columns`, up to 1,000 `rows` and whether it `truncated` the rest. Its tool description documents the schema, one `- table(columns): notes` line per table, and a test checks those lines match the database. So when a migration changes the schema, update `SCHEMA` in [`src/tools/query.ts`](src/tools/query.ts) too.
 
-D1 has no read-only mode, and it runs every statement in the string it's given, so a query is guarded in layers ([`src/core/query.ts`](src/core/query.ts)):
+A query is guarded in layers ([`src/core/query.ts`](src/core/query.ts)):
 
 1. A validator scans the SQL the way SQLite tokenizes it (strings, quoted names, comments). It rejects anything but a single statement starting with `SELECT` or `WITH`: a second statement, unbalanced parentheses, a statement starting with anything else (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `CREATE`, `DROP`, `ALTER`, `PRAGMA`, `ATTACH`, `BEGIN` and so on), or a `WITH` clause followed by anything but `SELECT` (a write after a CTE). It checks the statement's structure rather than banning words, so a name that happens to be a keyword, like a column aliased `release` or `analyze`, or the `replace()` function, is fine.
 2. The checked query runs as a subquery, `SELECT * FROM (<query>) LIMIT 1001`. SQLite's grammar only admits a `SELECT` there, so a write, a `PRAGMA` statement or a second statement is a syntax error and nothing runs.
-3. D1 itself refuses `ATTACH` and most `PRAGMA`s.
+3. It runs on a read-only connection, so SQLite itself refuses to write to the record. The first two layers stay because they give clear messages, and because a read-only connection can still attach another database or `VACUUM INTO` a new file.
 
 Read-only table-valued functions like `pragma_table_info('runs')` still work, for reading the schema.
 
+**Known limitation:** SQLite runs inside the server's only thread and a query can't be interrupted. One that never ends, like an endless recursive `WITH`, freezes the server until it's killed and restarted.
+
 ### Documents
 
-The unstructured Athlete Record (the Runner Profile, Plans, Logs and race narratives) is plain markdown in the R2 bucket. The runner browses and occasionally edits it as an Obsidian vault, synced to the same bucket by the Remotely Save plugin ([ADR 0002](docs/adr/0002-cloudflare-worker-d1-r2-with-obsidian-via-remotely-save.md)). A document's R2 key is its path in the vault. The vault is laid out like this:
+The unstructured Athlete Record (the Runner Profile, Plans, Logs and race narratives) is plain markdown in the documents folder. On the home server that's one folder of the runner's Obsidian vault, so they can browse and occasionally edit it in Obsidian ([ADR 0005](docs/adr/0005-athlete-record-on-the-runners-home-server.md)). To the tools, that folder is the vault, and a document's path is its path in it. It's laid out like this:
 
 ```text
 Runner Profile.md
@@ -101,31 +146,60 @@ timezone: America/Chicago
 
 The tools are `list_documents(prefix)`, `read_document(path)` and `write_document(path, content, …)`. A document path is relative, `/`-separated and ends in `.md`. Paths that would leave the vault (`..`), absolute paths, and hidden folders or files (anything starting with `.`, like Obsidian's `.obsidian/` settings) are rejected, and `list_documents` leaves out anything that isn't a document.
 
-Writes never silently overwrite the runner's edits. `read_document` returns a version (the R2 ETag), and `write_document` either updates with `expected_version`, the version it read, or creates with `create_only: true`. R2 checks that condition atomically as it writes. If it fails (the document changed or was deleted since, or already exists when creating), nothing is written and the result is a `conflict` with the current content and version, so the coach can merge and retry.
+Writes never silently overwrite the runner's edits. `read_document` returns a version, made from the file's content (the start of its SHA-256), and `write_document` either updates with `expected_version`, the version it read, or creates with `create_only: true`. If that condition fails (the document changed or was deleted since, or already exists when creating), nothing is written and the result is a `conflict` with the current content and version, so the coach can merge and retry.
+
+### Sharing the vault
+
+A sync client watches the documents folder and the runner edits it from their devices, at any time. So the document store ([`src/adapters/folder.ts`](src/adapters/folder.ts)) follows these rules:
+
+- **Creating never overwrites.** If a file appears at the path at the last moment, it's a conflict and the file stays.
+- **An update replaces the whole file at once**, after reading it again straight before. If it changed, it's a conflict. Writing the content that's already there touches nothing, so there's nothing to sync. That includes a file that starts with a byte order mark: the tools don't show the mark, and an update keeps it.
+- **A write is staged first**, in the hidden folder `.coach-staging/` inside the documents folder, and flushed to disk before it's put in place. A crash can leave a file there. It's never listed, and the next start removes it.
+- **Symlinks are never followed.** A path that is one or goes through one is refused, and the server won't start if the documents folder itself is one, or is missing.
+- **Only regular UTF-8 `.md` files of up to 1 MiB are documents.** Anything else is left out of listings and left alone, and reading or writing it is an error that says why.
+- **A new document's name has to work on every device.** It can't have `< > : " \ | ? * # ^ [ ]` or `%%` in it, start with a space, end with a space or a dot, be a name Windows keeps for devices (like `aux`) or be over 255 bytes. Neither can a folder's. It also can't differ only by case from a file or folder that's there: a phone would merge the two. These rules are only for creating: a document the runner named otherwise is read and updated as usual.
+- **What the server creates is private to its user**: files are `0600` and folders `0700`, the database included. An updated document becomes `0600` too.
+- **No tool deletes or renames a document.** Only the import deletes.
+
+**Known limitation:** Node can't replace a file only if it's unchanged, so an edit saved in the instant between an update's last read and its replacement is lost, and likewise when the import removes a document. Only a comparison happens in between. Creating has no such gap.
+
+If the server was given the folder by a bind mount, as the installed service is, it can't tell whether that followed a symlink, so [the service's unit checks](docs/home-server.md#the-fence) before the server starts. And if the folder is deleted and made again, the server still has the old one. The tools then fail, saying so, until the server is restarted.
+
+Obsidian Sync's documentation says it skips hidden files and folders, so staged files shouldn't be uploaded.
+
+Only one process at a time may write to the stores. So the server and the import each hold a lock while they run ([`src/adapters/lock.ts`](src/adapters/lock.ts)), and whichever comes second says the stores are in use and stops. The lock is on an empty file beside the database, `<database>.lock`, where the vault's sync doesn't look. The kernel drops it when the process ends, even in a crash, so there's never a stale one to clear: leave the file where it is. It goes with the database, so it doesn't notice two databases given the same documents folder: don't do that.
 
 ### Importing the archive
 
-The runner's history comes from the private archive repo, through a re-runnable import that wipes and rebuilds the stores. It's deterministic, so it can be dry-run as often as needed before cutover.
+The runner's history comes from the private archive repo, through a re-runnable import that makes the stores hold what the archive does. It's deterministic: running it again straight after changes nothing on disk. To run it on the installed service's stores, see [docs/home-server.md](docs/home-server.md#importing-the-archive).
 
 ```sh
-npm run import -- <archive> [--extraction <dir>] [--remote] [--yes]
+npm run import -- <archive> --database <file> --documents <folder> [--extraction <folder>] [--dry-run | --yes]
 ```
 
 - `<archive>` is a checkout of the private archive repo. It's only read.
-- `--extraction <dir>` is the folder of reviewed extraction files, if it isn't `<archive>/extraction`.
-- Without `--remote`, it rebuilds the local D1 and R2 that `npm run dev` uses. With `--remote`, it rebuilds the local stores first, then makes the remote D1 an exact copy (applying migrations first) and checks the remote row counts, and makes the remote R2's documents an exact copy of the local ones (through a remote binding, so you need `npx wrangler login`) and checks they match. If anything didn't match, it asks before touching the remote stores, unless you pass `--yes`.
-- Wiping R2 deletes every document in the vault, including the runner's own Obsidian edits, but leaves anything that isn't a document (like the `.obsidian/` settings Remotely Save syncs) alone. Remotely Save then mirrors the rebuilt vault, so don't edit the vault until the final import.
+- `--database` and `--documents` are the stores to rebuild, each created if it isn't there. There's no default, because **the import replaces what they hold**: every record in the database, and every document in the folder that isn't in the archive or differs from it, including the runner's own Obsidian edits. Anything in the folder that isn't a document (like `.obsidian/` settings) is left alone, and so are folders it leaves empty.
+- `--extraction <folder>` is the folder of reviewed extraction files, if it isn't `<archive>/extraction`.
+- `--dry-run` says what would change, prints both reports, and changes nothing. It works while the server runs. The import itself doesn't: stop the server first.
+- `--yes` skips the question. Otherwise the import lists every document it will write, replace and remove, and how many rows each table has now and will have, and asks before it changes anything. Anything but `y` or `yes`, or no terminal to answer from, is a no. If there's nothing to change, it doesn't ask.
+
+It exits 0 if everything was imported and matched (or, in a dry run, would be), 2 if the command line is wrong, and 1 for anything else, a no included.
+
+Everything is worked out before anything changes. The record is built in memory, and the documents are checked against the vault: if the archive has a name the vault can't take (see [Sharing the vault](#sharing-the-vault)), or two that differ only by case, the import names them all and changes nothing. Then:
+
+- **The database** is replaced whole, in one transaction, so if that fails it still holds the old record. If it holds the same record already, it isn't touched.
+- **The documents** change only where they differ, since every write and removal is synced to the runner's devices: a new one is written, a changed one is replaced, one the archive doesn't have is removed, and the rest aren't touched. If a document changes while the import waits for an answer, the import stops before it changes anything, the database included. If one changes later still, it stops there and leaves that one alone. If it's cut off partway, run it again.
 
 Every record is written through the domain core ([`src/import/`](src/import/)), so the import follows the same rules as the tools. It reads Shoes, Runs, Strength Sessions, Body-comp Scans and Race Results from the archive's `data/` files, and the reviewed pre-build Runs and Daily Check-ins from the extraction folder. A record the core rejects, e.g. one dated outside every Phase, isn't dropped silently: the report lists it as unresolved. The report then compares counts and totals with the archive's files: Runs, total miles, miles per Shoe, Strength Sessions and their entries, Body-comp Scans, Daily Check-ins and Race Results. The command exits non-zero unless everything was imported and matched.
 
-The same command rebuilds the vault in R2 ([`src/import/documents.ts`](src/import/documents.ts)), writing each document through the domain core, laid out as in [Documents](#documents):
+The same command makes the vault's documents ([`src/import/documents.ts`](src/import/documents.ts)), writing each document through the domain core, laid out as in [Documents](#documents):
 
 - The **Runner Profile**, made only of the athlete-specific parts the vault config names, with the Home Timezone as its `timezone` property.
 - Every **Plan and Log**: `programs/<name>/plans/…` and `programs/<name>/logs/…` become `Programs/<name>/Plans/…` and `Programs/<name>/Logs/…`, keeping the folder and file names. So each Phase's `planPath` in `structure.json` should name its Plan's path in that layout.
 - A **race narrative** for each race in `data/race-history.md`: its entry, at `Races/<YYYY-MM-DD>-<race>.md`, the path its Race Result links.
 - The athlete-specific **resources** the vault config names, under `Resources/`.
 
-Markdown links that pointed into the archive's layout are rewritten to the vault path of the document they pointed at, relative to the linking document. A link to one of the legacy data files becomes a note pointing at the structured record instead, e.g. `runs (structured record: Runs)`, and a link to a race's entry in the race history points at its narrative. The document report lists every link it couldn't rewrite (left as it was), and any Phase's Plan or Race Result's narrative that isn't in the vault. The command exits non-zero unless the report is empty. **The reports hold Athlete Record data, so keep them out of issues, PRs and logs.**
+Markdown links that pointed into the archive's layout are rewritten to the vault path of the document they pointed at, relative to the linking document. A link to one of the legacy data files becomes a note pointing at the structured record instead, e.g. `runs (structured record: Runs)`, and a link to a race's entry in the race history points at its narrative. The document report lists every link it couldn't rewrite (left as it was), any Phase's Plan or Race Result's narrative that isn't in the vault, and any archive file left out because another already makes the same document. The command exits non-zero unless the report is empty. **The reports hold Athlete Record data. The import only prints them: keep them out of issues, PRs and logs.**
 
 Anything that takes judgement about one runner lives in the archive, not here. The extraction folder's `structure.json` gives every Program with its Phases, as `upsert_program` takes them (including each Phase's `planPath`). It also maps each legacy free-text `training_goal` label to a Program, and optionally a Phase (`legacyLabels`), and rates each sleep-quality word in the extracted Check-ins from 0 to 10 (`checkIns.sleepQuality`). Records are placed in Phases by date (ADR 0003). The labels are only a cross-check: the report warns where a label disagrees with the Phase a record's date falls in.
 
@@ -156,85 +230,66 @@ The extraction folder's `vault.json` says what goes into the vault ([`src/import
 
 [`test/fixtures/archive/`](test/fixtures/archive/) is a synthetic archive with the same shape.
 
-### Local development
+### Private data on the development machine
 
-Needs Node.js 24.
+The runner's home server ([ADR 0005](docs/adr/0005-athlete-record-on-the-runners-home-server.md)) also holds another project's private data and the runner's real Obsidian vault. The installed service is confined to its own folders, but a development session runs as the runner's own user and could reach all of it. So:
 
-```sh
-npm install
-npm run dev   # serves http://localhost:8787/mcp
+- **Development and tests use a made-up documents folder**, with synthetic pages. Never point them at the real vault, or at a copy of it.
+- **Only the installed service touches the real documents folder.**
+- **The other project's stores, its configuration and credentials, the sync client's state and the vault copy are off limits**: don't read, list, search or change them, whether with Claude's file tools, from the shell or from a script.
+
+Claude Code deny rules back this up. They name real paths, so they live in `.claude/settings.local.json`, which is gitignored: **never commit it, or put those paths in any other committed file**. On a machine that holds data like this, create the file at the root of the main checkout (sessions in its worktrees use it too), with a `Read`, an `Edit` and a `Bash` rule for each place:
+
+```json
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(~/path/to/private-folder/**)",
+      "Edit(~/path/to/private-folder/**)",
+      "Bash(*path/to/private-folder*)"
+    ]
+  }
+}
 ```
 
-D1, R2 and KV are simulated in `.wrangler/`. Sign-in works locally exactly as it does when deployed, because there's deliberately no switch that turns it off. To connect an MCP client locally (e.g. the MCP Inspector, `npx @modelcontextprotocol/inspector`, with the Streamable HTTP transport):
+`~/` is the home directory, and an absolute path starts with two slashes (`//srv/private/**`). `Read` rules also cover Grep and Glob, and `Edit` rules cover every tool that edits files: a `Grep(…)`, `Glob(…)` or `Write(…)` rule with a path does nothing. `/permissions` lists the rules a session has loaded.
 
-1. Create a second GitHub OAuth app for development (see [Deployment](#deployment)) with the callback URL `http://localhost:8787/callback`.
-2. Put its credentials in `.dev.vars` (gitignored):
-
-   ```sh
-   GITHUB_CLIENT_ID=...
-   GITHUB_CLIENT_SECRET=...
-   ```
-
-For changes to tools you rarely need this: the tests call the tools without OAuth.
-
-After changing `wrangler.jsonc`, run `npm run cf-typegen` to regenerate `worker-configuration.d.ts`.
+The rules don't fully cover the shell. A `Bash` rule only matches the text of a command, so a script that opens files itself, or a recursive search started from a folder above, gets past it. The places are off limits there all the same. See [Claude Code's permission docs](https://code.claude.com/docs/en/permissions#read-and-edit).
 
 ### Testing
 
 ```sh
 npm test            # run every test once
 npm run test:watch  # rerun on change
-npm run typecheck   # check types, and that worker-configuration.d.ts is current
+npm run typecheck   # check types
 ```
 
 CI runs the typecheck and the tests on every pull request.
 
-Tests have **one seam: MCP tool calls.** Each test connects a real MCP client over Streamable HTTP to the Worker's MCP handler, running in the Workers runtime through the [Workers Vitest integration](https://developers.cloudflare.com/workers/testing/vitest-integration/). D1 (with every migration applied) and R2 are local, and each test file gets its own storage. OAuth is skipped. Tests assert on tool outputs and on what later tool calls observe, never on tables or internal functions. [`test/documents.test.ts`](test/documents.test.ts) does write to the R2 bucket directly, but only to stand in for the runner's Obsidian vault, which Remotely Save syncs straight to the bucket. [`test/import-documents.test.ts`](test/import-documents.test.ts) does the same, and uses a second bucket (`REMOTE_DOCUMENTS`) to stand in for the remote one the import copies the vault to. The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord`, `rebuildDocuments`, `mirrorDocuments` and `dumpStatements`) to run it, then check the result through the tools (`query`, `phase_for_date`, `list_documents`, `read_document` and so on). Two assertions can't go through a tool, so they're named exceptions: that the import leaves non-document files like `.obsidian/app.json` in the bucket (the tools refuse hidden paths by design), read straight from R2; and that `dumpStatements` makes another D1 identical, whose SQL is run against D1 directly to stand in for `wrangler d1 execute` on the remote database (the result is still compared through `query`). Beyond that there are two exceptions. [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself. [`test/oauth.test.ts`](test/oauth.test.ts) goes through the Worker's entry point and walks the whole sign-in like an MCP client does, with GitHub faked and the synthetic allowlist from [`vitest.config.ts`](vitest.config.ts). [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. `vitest.config.ts` reads the documents from disk and passes them in as the `FRAMEWORK` binding, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
+Tests have **one seam: MCP tool calls.** Each test connects a real MCP client over Streamable HTTP to the server, running in the test's own process. Tests assert on tool outputs and on what later tool calls observe, never on tables or internal functions.
 
-- [`test/mcp.ts`](test/mcp.ts) has the helpers: `connect()` returns a connected client, `callTool` returns a tool's structured output, and `callToolExpectingError` returns a tool's error message. Tests in one file share storage, so `resetDatabase()` (in `beforeEach`) empties every D1 table for tests that need a blank Athlete Record.
-- To test anything that depends on the current time, fake only the clock with `vi.useFakeTimers({ toFake: ["Date"] })` and set it with `vi.setSystemTime(...)`. The Worker runs in the same isolate as the tests, so it sees the fake clock. See [`test/today.test.ts`](test/today.test.ts).
+Each test file gets its own server, database (with every migration applied) and documents folder, in a temporary folder that's deleted afterwards. The harness, [`test/mcp.ts`](test/mcp.ts), sets them up and has the helpers test files use:
+
+- `connect()` returns a connected client, `callTool` returns a tool's structured output, and `callToolExpectingError` returns a tool's error message.
+- Tests in one file share storage, so `resetDatabase()` and `resetDocuments()` (in `beforeEach`) empty the stores for tests that need a blank Athlete Record.
+- `obsidian` stands in for the runner editing the vault in Obsidian: it saves, reads and deletes files directly, not through the tools.
+- `duringNextWrite(change)` runs `change` in the middle of the next document write, once it's staged and before it's put in place. `serveFolder(folder)` starts another server on a folder, as after a restart, and `withServerOn(stores, use)` runs a server on stores another process made, for as long as `use` takes.
+- `stores` is the pair of stores the tools use, for running the import into them. `storage` is where they are on disk, and `url` is the server's endpoint.
+
+A few tests go beyond the seam:
+
+- [`test/shared-vault.test.ts`](test/shared-vault.test.ts) calls the tools while it changes the documents folder underneath them, as the runner and the sync client do, and checks what a write left on disk. One rule has no test: that a write is flushed to disk before it's put in place. It only shows after a power cut, and a test could only repeat which system calls the code makes. It was checked by hand with `strace`, so do that again if you change how `src/adapters/folder.ts` stages a write.
+- The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. The tests of an edit in the middle of an import call its two steps, `planDocuments` and `applyDocuments`, since the edit has to land between them or inside the second. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`.
+- [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself, and checks the record it leaves through the tools. It also compares what's on disk before and after, since no tool shows that nothing was touched, and opens the database directly once, to add a trigger that makes the import fail.
+- [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, that it keeps its stores across a restart, and that it has them to itself. It also checks which HTTP requests the server refuses.
+- `test/service-*.test.ts` run the `coach` command ([docs/home-server.md](docs/home-server.md)) as a process of its own, on the made-up home server in [`test/home-server.ts`](test/home-server.ts): a temporary folder, with stand-ins for `systemctl` and `sudo`. They can't show that systemd applies the fence. `coach fence` does that on the machine itself.
+- [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
+- [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
+- [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself.
+- [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
+
+Two more things to know when writing tests:
+
+- To test anything that depends on the current time, fake only the clock with `vi.useFakeTimers({ toFake: ["Date"] })` and set it with `vi.setSystemTime(...)`. The server runs in the same process as the tests, so it sees the fake clock. See [`test/today.test.ts`](test/today.test.ts).
 - All test data is synthetic. Real Athlete Record data never goes in fixtures, tests, logs or issues.
-
-## Deployment
-
-```sh
-npm run deploy
-```
-
-This runs the typecheck and the tests, applies any new D1 migrations to the remote database, and deploys the Worker. You need to be logged in to Cloudflare (`npx wrangler login`). The Worker serves `https://ai-running-coach.<your-subdomain>.workers.dev`.
-
-### One-time setup
-
-To deploy your own copy, do these once:
-
-1. **Cloudflare resources.** Create the D1 database, R2 bucket and KV namespace, then put the D1 `database_id` and KV `id` that wrangler prints into [`wrangler.jsonc`](wrangler.jsonc):
-
-   ```sh
-   npx wrangler d1 create ai-running-coach
-   npx wrangler r2 bucket create ai-running-coach-documents
-   npx wrangler kv namespace create OAUTH_KV
-   ```
-
-2. **Allowlist.** Set `ALLOWED_GITHUB_USERS` in [`wrangler.jsonc`](wrangler.jsonc) to your GitHub username, or several, separated by commas.
-3. **Deploy once with placeholder secrets** to get the Worker's URL. Wrangler won't create a Worker until its required secrets exist, and the GitHub OAuth app needs the URL first. Sign-in fails until step 5 replaces the placeholders:
-
-   ```sh
-   npx wrangler deploy --secrets-file <(printf 'GITHUB_CLIENT_ID=placeholder\nGITHUB_CLIENT_SECRET=placeholder\n')
-   ```
-4. **GitHub OAuth app.** At [GitHub → Settings → Developer settings → OAuth Apps → New OAuth App](https://github.com/settings/applications/new), set the homepage URL to the Worker's URL and the redirect URI (formerly "authorization callback URL") to exactly `<Worker URL>/callback`. Generate a client secret.
-5. **Secrets.** Store both values as Worker secrets, never in the repo. Each command prompts for the value and takes effect immediately. After this, `npm run deploy` is all you need:
-
-   ```sh
-   npx wrangler secret put GITHUB_CLIENT_ID
-   npx wrangler secret put GITHUB_CLIENT_SECRET
-   ```
-
-### Connecting Claude
-
-In claude.ai, go to **Settings → Connectors → Add custom connector** and enter `<Worker URL>/mcp`. Then connect: approve the consent page and sign in with GitHub. The connector then works in the Claude apps, in Claude Code on the web, and in the Claude Code CLI when it's signed in to the same claude.ai account (it shows up under `/mcp`).
-
-
-### Troubleshooting
-
-- **Logs.** Watch live with `npx wrangler tail`. Past logs are under Workers Logs in the Cloudflare dashboard. Refused sign-ins are logged with the GitHub username.
-- **"GitHub is temporarily refusing requests from Cloudflare's network".** GitHub sometimes blocks one of Cloudflare's shared outbound IPs for about five minutes (`429`, "Access to this site has been restricted"), whoever's traffic caused it. Try connecting again later. Only sign-in talks to GitHub, so an existing connection keeps working.

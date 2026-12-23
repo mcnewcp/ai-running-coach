@@ -4,13 +4,14 @@
     "lib": ["es2024"],
     "module": "es2022",
     "moduleResolution": "bundler",
-    "types": ["node", "@cloudflare/vitest-pool-workers/types"],
+    "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
-  "include": ["worker-configuration.d.ts", "src", "test", "scripts", "vitest.config.ts"]
+  "include": ["src", "test", "scripts", "service", "vitest.config.ts"]
 }

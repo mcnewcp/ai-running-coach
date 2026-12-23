@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { deleteBodyCompScan, logBodyCompScan, updateBodyCompScan } from "../core/body-comp-scans";
+import type { Stores } from "../core/stores";
 import { attributed, attribution, date, id, number, structured, text } from "./shared";
 
 /** The Body-comp Scan tools: logging, correcting and deleting body-composition scans. */
-export function registerBodyCompScanTools(server: McpServer, env: Env) {
-  const db = env.DB;
+export function registerBodyCompScanTools(server: McpServer, { db }: Stores) {
   const metrics = {
     weight: number("Weight, in the runner's usual unit (e.g. lb)"),
     skeletalMuscleMass: number("Skeletal muscle mass, same unit as weight"),

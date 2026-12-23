@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { createMcpHandler } from "agents/mcp/server";
+import type { Stores } from "./core/stores";
 import { registerBodyCompScanTools } from "./tools/body-comp-scans";
 import { registerCheckInTools } from "./tools/check-ins";
 import { registerDocumentTools } from "./tools/documents";
@@ -12,28 +12,21 @@ import { registerShoeTools } from "./tools/shoes";
 import { registerStrengthSessionTools } from "./tools/strength-sessions";
 
 /**
- * The MCP tools. Each is a thin wrapper over the domain core, named in the
- * domain language (GLOSSARY.md), and registered by its area's module in
- * src/tools/.
+ * The MCP tools, over the Athlete Record in `stores`. Each is a thin wrapper
+ * over the domain core, named in the domain language (GLOSSARY.md), and
+ * registered by its area's module in src/tools/.
  */
-export function createServer(env: Env): McpServer {
+export function createServer(stores: Stores): McpServer {
   const server = new McpServer({ name: "ai-running-coach", version: "0.1.0" });
-  registerSessionTools(server, env);
-  registerProgramTools(server, env);
-  registerRunTools(server, env);
-  registerShoeTools(server, env);
-  registerDocumentTools(server, env);
-  registerStrengthSessionTools(server, env);
-  registerCheckInTools(server, env);
-  registerBodyCompScanTools(server, env);
-  registerRaceResultTools(server, env);
-  registerQueryTools(server, env);
+  registerSessionTools(server, stores);
+  registerProgramTools(server, stores);
+  registerRunTools(server, stores);
+  registerShoeTools(server, stores);
+  registerDocumentTools(server, stores);
+  registerStrengthSessionTools(server, stores);
+  registerCheckInTools(server, stores);
+  registerBodyCompScanTools(server, stores);
+  registerRaceResultTools(server, stores);
+  registerQueryTools(server, stores);
   return server;
 }
-
-/** The MCP API: the Worker's `/mcp` route, behind OAuth (src/auth). Tests call it directly. */
-export const mcpApi = {
-  fetch(request, env, ctx) {
-    return createMcpHandler(() => createServer(env))(request, env, ctx);
-  },
-} satisfies ExportedHandler<Env>;

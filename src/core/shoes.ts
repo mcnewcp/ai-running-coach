@@ -1,6 +1,7 @@
 import { parseDate } from "./calendar";
 import { DomainError } from "./errors";
 import { roundMiles } from "./mileage-cap";
+import type { Database, SqlValue } from "./stores";
 
 // Shoes: pairs of running shoes tracked for accumulated mileage. A Shoe's
 // mileage and its first and last Run dates are always derived from the Runs
@@ -41,7 +42,7 @@ export type ShoeInput = {
 };
 
 /** Adds a pair of shoes. Fails if one with the same identifier exists. */
-export async function addShoe(db: D1Database, input: ShoeInput): Promise<Shoe> {
+export async function addShoe(db: Database, input: ShoeInput): Promise<Shoe> {
   const id = input.id.trim();
   if (id === "") throw new DomainError("A Shoe needs an identifier, e.g. trainer-blue.");
   const warnAtMiles = input.warnAtMiles ?? DEFAULT_WARN_AT_MILES;
@@ -58,7 +59,7 @@ export async function addShoe(db: D1Database, input: ShoeInput): Promise<Shoe> {
  * Retires a pair on `date`: it stops being listed as active, keeping its
  * Runs. Fails if it has Runs after that date.
  */
-export async function retireShoe(db: D1Database, id: string, date: string): Promise<Shoe> {
+export async function retireShoe(db: Database, id: string, date: string): Promise<Shoe> {
   parseDate(date);
   const shoe = await getShoe(db, id);
   if (shoe.lastRun !== null && shoe.lastRun > date) {
@@ -71,19 +72,19 @@ export async function retireShoe(db: D1Database, id: string, date: string): Prom
 }
 
 /** The pairs, sorted by identifier: active ones only, unless `includeRetired`. */
-export async function listShoes(db: D1Database, { includeRetired = false } = {}): Promise<Shoe[]> {
+export async function listShoes(db: Database, { includeRetired = false } = {}): Promise<Shoe[]> {
   return selectShoes(db, includeRetired ? "" : "WHERE s.status = 'active'", []);
 }
 
 /** The pair with identifier `id`. Fails if there's none. */
-export async function getShoe(db: D1Database, id: string): Promise<Shoe> {
+export async function getShoe(db: Database, id: string): Promise<Shoe> {
   const shoe = await findShoe(db, id);
   if (!shoe) throw new DomainError(`There's no Shoe ${id}. Add it with add_shoe first.`);
   return shoe;
 }
 
 /** The pair with identifier `id`, or null. */
-export async function findShoe(db: D1Database, id: string): Promise<Shoe | null> {
+export async function findShoe(db: Database, id: string): Promise<Shoe | null> {
   const [shoe] = await selectShoes(db, "WHERE s.id = ?", [id]);
   return shoe ?? null;
 }
@@ -92,7 +93,7 @@ export async function findShoe(db: D1Database, id: string): Promise<Shoe | null>
  * Fails unless a Run on `date` can be worn in Shoe `id`: the pair exists and
  * wasn't retired before that date.
  */
-export async function checkShoeForRun(db: D1Database, id: string, date: string): Promise<void> {
+export async function checkShoeForRun(db: Database, id: string, date: string): Promise<void> {
   const shoe = await getShoe(db, id);
   if (shoe.retiredDate !== null && date > shoe.retiredDate) {
     throw new DomainError(`Shoe ${id} was retired on ${shoe.retiredDate}, before this Run on ${date}.`);
@@ -112,8 +113,8 @@ type ShoeRow = {
   last_run: string | null;
 };
 
-async function selectShoes(db: D1Database, where: string, binds: unknown[]): Promise<Shoe[]> {
-  const { results } = await db
+async function selectShoes(db: Database, where: string, binds: SqlValue[]): Promise<Shoe[]> {
+  const results = await db
     .prepare(
       `SELECT s.*, COALESCE(SUM(r.distance_miles), 0) AS mileage, COUNT(r.id) AS runs,
          MIN(r.date) AS first_run, MAX(r.date) AS last_run

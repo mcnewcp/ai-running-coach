@@ -1,10 +1,9 @@
-import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { dumpStatements, rebuildStructuredRecord } from "../src/import";
+import { rebuildStructuredRecord } from "../src/import";
 import { fixture } from "./archive-fixture";
-import { callTool, callToolExpectingError, connect, resetDatabase } from "./mcp";
+import { callTool, callToolExpectingError, connect, resetDatabase, stores } from "./mcp";
 
-// The import rebuilds D1 from a checkout of the private archive. These tests
+// The import rebuilds the database from a checkout of the private archive. These tests
 // import a synthetic archive (test/fixtures/archive) that has the archive's
 // shape but no real Athlete Record data, then check the result through the
 // MCP tools.
@@ -12,7 +11,7 @@ import { callTool, callToolExpectingError, connect, resetDatabase } from "./mcp"
 beforeEach(resetDatabase);
 
 async function importFixture() {
-  return rebuildStructuredRecord(env.DB, fixture);
+  return rebuildStructuredRecord(stores.db, fixture);
 }
 
 /** The rows of a read-only query, through the query tool. */
@@ -229,7 +228,7 @@ describe("the structured import", () => {
     ).toEqual([[2, 5, 2, 4, 2]]);
   });
 
-  it("wipes whatever D1 held before rebuilding it", async () => {
+  it("wipes whatever the database held before rebuilding it", async () => {
     const client = await connect();
     await callTool(client, "upsert_program", {
       name: "Stray Program",
@@ -267,26 +266,6 @@ describe("the structured import", () => {
     expect(secondReport).toEqual(firstReport);
     expect(await everything()).toEqual(first);
     expect(first.every((rows) => rows.length > 0)).toBe(true);
-  });
-
-  it("dumps the rebuilt record as SQL that makes another D1 identical, as the remote target needs", async () => {
-    const client = await connect();
-    await importFixture();
-    const everything = async () =>
-      Promise.all(
-        ["programs", "phases", "shoes", "runs", "strength_sessions", "exercise_entries", "body_comp_scans", "check_ins", "race_results"].map(
-          (table) => query(client, `SELECT * FROM ${table} ORDER BY 1`),
-        ),
-      );
-    const imported = await everything();
-    const statements = await dumpStatements(env.DB);
-
-    // Stand in for the remote D1: one holding something else entirely.
-    await resetDatabase();
-    await callTool(client, "add_shoe", { id: "stray-pair" });
-    // A named exception to the one seam (README, Testing): this stands in for `wrangler d1 execute` on the remote D1.
-    for (const statement of statements) await env.DB.prepare(statement).run();
-    expect(await everything()).toEqual(imported);
   });
 
   it("reports a record no Phase covers instead of dropping it silently", async () => {

@@ -1,185 +1,195 @@
-// The re-runnable import command: wipes and rebuilds D1 and R2 from a
-// checkout of the private archive repo.
+// The re-runnable import command: makes a database file and a documents folder
+// what a checkout of the private archive repo says they should be.
 //
-//   npm run import -- <archive> [--extraction <dir>] [--remote] [--yes]
+//   npm run import -- <archive> --database <file> --documents <folder> [--extraction <folder>] [--dry-run | --yes]
 //
-// It always rebuilds the local D1 and R2 (the ones `wrangler dev` uses)
-// through the domain core, and prints the reports. With --remote it then
-// copies both to the remote D1 and R2, after asking for confirmation if
-// anything didn't match. It exits non-zero unless every record was imported,
-// every count matched, every document the record links is in the vault and
-// every link was rewritten. The reports hold Athlete Record data: keep them
-// out of anything public.
-//
-// Each store is rebuilt by its own step below, from the same archive.
-import { execFileSync } from "node:child_process";
-import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
-import { createInterface } from "node:readline/promises";
+// It works out every change first, says what it will do and asks. It exits
+// non-zero unless every record was imported, every count matched, every
+// document the record links is in the vault and every link was rewritten. The
+// reports hold Athlete Record data: they're only printed, so keep them out of
+// anything public.
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
-import { getPlatformProxy, unstable_readConfig } from "wrangler";
+import { folderDocumentReader, folderDocumentStore } from "../src/adapters/folder";
+import { lockStores } from "../src/adapters/lock";
+import { type ClosableDatabase, openDatabase, readDatabase, temporaryDatabase } from "../src/adapters/sqlite";
 import {
-  type ArchiveSource,
-  type DocumentsReport,
-  dumpStatements,
-  type ImportReport,
-  mirrorDocuments,
-  rebuildDocuments,
+  applyDocuments,
+  checkDocuments,
+  countRows,
+  folderArchive,
+  planDocuments,
   rebuildStructuredRecord,
+  replaceRecord,
+  sameRecord,
 } from "../src/import";
-import { documentsClean, formatDocumentsReport, formatReport, isClean } from "../src/import/report";
-import { rowCountsQuery } from "../src/import/tables";
+import {
+  documentsClean,
+  formatCounts,
+  formatDocumentsPlan,
+  formatDocumentsReport,
+  formatReport,
+  isClean,
+} from "../src/import/report";
 
-const USAGE = "Usage: npm run import -- <archive> [--extraction <dir>] [--remote] [--yes]";
+const USAGE = `Usage: npm run import -- <archive> --database <file> --documents <folder> [--extraction <folder>] [--dry-run | --yes]
 
-const { values: options, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    extraction: { type: "string" },
-    remote: { type: "boolean", default: false },
-    yes: { type: "boolean", default: false },
-    help: { type: "boolean", default: false },
-  },
-});
-if (options.help || positionals.length !== 1) {
-  console.log(
-    `${USAGE}\n\n` +
-      "  <archive>           a checkout of the private archive repo\n" +
-      "  --extraction <dir>  the reviewed extraction folder, if it isn't <archive>/extraction\n" +
-      "  --remote            also copy the rebuilt record to the remote D1 and R2\n" +
-      "  --yes               copy to remote without asking, even if something didn't match",
-  );
-  process.exit(options.help ? 0 : 2);
-}
+  <archive>              a checkout of the private archive repo
+  --database <file>      the SQLite file to rebuild, created if it isn't there
+  --documents <folder>   the documents folder to rebuild, created if it isn't there
+  --extraction <folder>  the reviewed extraction folder, if it isn't <archive>/extraction
+  --dry-run              say what would change, and change nothing
+  --yes                  don't ask before changing anything`;
 
-const archiveDir = resolve(positionals[0]!);
-const extractionDir = resolve(options.extraction ?? join(archiveDir, "extraction"));
-const archive = folderSource(archiveDir, extractionDir);
+// The stores it creates hold the whole Athlete Record: only this user can open them.
+process.umask(0o077);
 
-wrangler("d1", "migrations", "apply", "DB", "--local");
-const proxy = await getPlatformProxy<Env>({ remoteBindings: false });
-let clean: boolean;
-try {
-  const report = await rebuildD1(proxy.env.DB);
-  const documents = await rebuildR2(proxy.env.DB, proxy.env.DOCUMENTS);
-  clean = isClean(report) && documentsClean(documents);
-  if (options.remote) {
-    if (clean || options.yes || (await confirm("Not everything matched. Copy to the remote D1 and R2 anyway?"))) {
-      await copyD1ToRemote(proxy.env.DB);
-      await copyR2ToRemote(proxy.env.DOCUMENTS);
-    } else {
-      console.log("Left the remote D1 and R2 alone.");
-    }
+const options = readOptions();
+if (options === "help") {
+  console.log(USAGE);
+} else {
+  const outcome = { ifItFails: "Nothing was changed." };
+  try {
+    process.exitCode = (await run(options, outcome)) ? 0 : 1;
+  } catch (error) {
+    console.error(`\n${(error as Error).message}\n\n${outcome.ifItFails}`);
+    process.exitCode = 1;
   }
-} finally {
-  await proxy.dispose();
-}
-process.exit(clean ? 0 : 1);
-
-/** Step: wipe and rebuild the local D1, and print the report. */
-async function rebuildD1(db: D1Database): Promise<ImportReport> {
-  console.log(`Rebuilding the local D1 from ${archiveDir} (extraction: ${extractionDir})…`);
-  const report = await rebuildStructuredRecord(db, archive);
-  console.log(`\n${formatReport(report)}\n`);
-  return report;
-}
-
-/** Step: wipe and rebuild the local R2 (the vault), and print its report. Needs D1 rebuilt first. */
-async function rebuildR2(db: D1Database, bucket: R2Bucket): Promise<DocumentsReport> {
-  console.log("Rebuilding the local R2 (the vault)…");
-  const report = await rebuildDocuments({ db, bucket }, archive);
-  console.log(`\n${formatDocumentsReport(report)}\n`);
-  return report;
 }
 
 /**
- * Step: make the remote R2's documents an exact copy of the local one's.
- * Anything else in the bucket, like Obsidian settings Remotely Save synced,
- * is left alone. It reaches the remote bucket through a remote binding.
+ * Runs the import, keeping `outcome` up to date with what to say if it fails.
+ * Returns whether everything is imported and matches, or in a dry run whether
+ * it would be.
  */
-async function copyR2ToRemote(bucket: R2Bucket): Promise<void> {
-  const { r2_buckets } = unstable_readConfig({ config: resolve("wrangler.jsonc") });
-  const binding = r2_buckets.find((b: { binding: string }) => b.binding === "DOCUMENTS");
-  if (!binding?.bucket_name) throw new Error("wrangler.jsonc has no DOCUMENTS bucket.");
-  const config = resolve(".wrangler/import/remote-r2.json");
-  mkdirSync(resolve(".wrangler/import"), { recursive: true });
-  writeFileSync(
-    config,
-    JSON.stringify({
-      name: "ai-running-coach-import",
-      compatibility_date: "2026-08-01",
-      r2_buckets: [{ binding: "DOCUMENTS", bucket_name: binding.bucket_name, remote: true }],
-    }),
-  );
-  const remote = await getPlatformProxy<{ DOCUMENTS: R2Bucket }>({ configPath: config, persist: false });
+async function run({ archive: folder, extraction, database, documents, dryRun, yes }: Options, outcome: { ifItFails: string }): Promise<boolean> {
+  const archive = folderArchive(folder, extraction);
+  // From the start, so that what it works out still holds when it writes. A dry
+  // run writes nothing, so it can be done beside the server. Where there's no
+  // folder yet, there's nothing to share.
+  let lock = dryRun || !existsSync(dirname(database)) ? undefined : lockStores(database);
+  // Built in memory first, so that a problem with the archive changes nothing.
+  const built = temporaryDatabase();
   try {
-    await mirrorDocuments(bucket, remote.env.DOCUMENTS);
+    console.log(`Reading ${folder} (extraction: ${extraction})…`);
+    const record = await rebuildStructuredRecord(built, archive);
+    const plan = await planDocuments(built, folderDocumentReader(documents), archive);
+    const now = await recordNow(database, built);
+    const clean = isClean(record) && documentsClean(plan);
+    const changesVault = plan.write.length + plan.replace.length + plan.remove.length > 0;
+
+    console.log(`\n${formatReport(record)}\n`);
+    for (const store of [database, documents]) if (!existsSync(store)) console.log(`${store} isn't there yet.`);
+    console.log(`The database ${database}: ${now.same ? "nothing to change" : `replaced whole\n${formatCounts(now.counts, await countRows(built))}`}\n`);
+    console.log(`The vault ${documents}:\n${formatDocumentsPlan(plan)}\n`);
+
+    if (dryRun) {
+      console.log("Dry run: nothing was changed.");
+      return clean;
+    }
+    if (now.same && !changesVault) {
+      console.log("Nothing to change.");
+      return clean;
+    }
+    if (!yes && !(await confirmed("Go ahead? [y/N] "))) {
+      console.log("Nothing was changed.");
+      return false;
+    }
+
+    outcome.ifItFails = "The database and the vault hold what they held before.";
+    mkdirSync(dirname(database), { recursive: true });
+    lock ??= lockStores(database);
+    mkdirSync(documents, { recursive: true });
+    const vault = folderDocumentStore(documents);
+    // While it asked, an edit may have arrived. Better to notice before the database is replaced than after.
+    await checkDocuments(vault, plan);
+    if (!now.same) await rebuildDatabase(database, built);
+    outcome.ifItFails = "The import stopped partway. Run it again: it does what's left.";
+    console.log(`\n${formatDocumentsReport(await applyDocuments(vault, plan))}`);
+    return clean;
   } finally {
-    await remote.dispose();
+    built.close();
+    lock?.release();
   }
-  console.log("Copied the vault to the remote R2; its documents match.");
 }
 
-/** Step: make the remote D1 an exact copy of the local one, then check its row counts. */
-async function copyD1ToRemote(db: D1Database): Promise<void> {
-  const file = resolve(".wrangler/import/remote-d1.sql");
-  mkdirSync(resolve(".wrangler/import"), { recursive: true });
-  writeFileSync(file, (await dumpStatements(db)).map((statement) => `${statement};\n`).join(""));
-  wrangler("d1", "migrations", "apply", "DB", "--remote");
-  wrangler("d1", "execute", "DB", "--remote", "--yes", "--file", file);
-
-  const counts = await rowCountsQuery(db);
-  const local = await db.prepare(counts).first<Record<string, number>>();
-  const output = wrangler("d1", "execute", "DB", "--remote", "--json", "--command", counts);
-  const remote = (JSON.parse(output) as { results: Record<string, number>[] }[])[0]!.results[0];
-  if (JSON.stringify(remote) !== JSON.stringify(local)) {
-    throw new Error(`The remote D1's row counts don't match the local one's: ${JSON.stringify({ local, remote })}`);
+/** What the database file holds now: how many rows of each table, and whether it's the record in `built` already. */
+async function recordNow(file: string, built: ClosableDatabase): Promise<{ counts: Map<string, number>; same: boolean }> {
+  if (!existsSync(file)) return { counts: new Map(), same: false };
+  let db: ClosableDatabase | undefined;
+  try {
+    db = readDatabase(file);
+    return { counts: await countRows(db), same: await sameRecord(db, built) };
+  } catch (error) {
+    throw new Error(
+      `The database ${file} couldn't be read: ${(error as Error).message}. ` +
+        "If the server was cut off in the middle of a write, start it once and stop it again: that repairs the file.",
+      { cause: error },
+    );
+  } finally {
+    db?.close();
   }
-  console.log("Copied to the remote D1; its row counts match.");
 }
 
-/** The archive checkout on disk, with its extraction/ files read from `extractionDir`. */
-function folderSource(root: string, extraction: string): ArchiveSource {
-  return {
-    read(path) {
-      const file = path.startsWith("extraction/") ? join(extraction, path.slice("extraction/".length)) : join(root, path);
-      try {
-        return readFileSync(file, "utf8");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
-      }
-    },
-    list(prefix) {
-      const folder = prefix.startsWith("extraction/") ? extraction : root;
-      const inside = prefix.startsWith("extraction/") ? prefix.slice("extraction/".length) : prefix;
-      const base = prefix.startsWith("extraction/") ? "extraction/" : "";
-      const dir = join(folder, inside);
-      if (!existsSync(dir)) return [];
-      return (readdirSync(dir, { recursive: true, withFileTypes: true }) as Dirent[])
-        .filter((entry) => entry.isFile())
-        .map((entry) => base + relative(folder, join(entry.parentPath, entry.name)).split(sep).join("/"))
-        .filter((path) => !path.split("/").some((segment) => segment.startsWith(".")))
-        .sort();
-    },
-  };
+/** Makes the database file hold the record in `built`: all of it, or if that fails, what it held before. */
+async function rebuildDatabase(file: string, built: ClosableDatabase): Promise<void> {
+  const db = openDatabase(file);
+  try {
+    await replaceRecord(db, built);
+    // The report's counts are of the record in memory, so they only hold for the file if it has the same one.
+    if (!(await sameRecord(db, built))) throw new Error(`The database ${file} doesn't hold what was written to it.`);
+  } finally {
+    db.close();
+  }
 }
 
-/** Runs a wrangler command, showing its progress; returns its output if it's JSON. */
-function wrangler(...args: string[]): string {
-  const json = args.includes("--json");
-  const output = execFileSync("npx", ["wrangler", ...args], {
-    encoding: "utf8",
-    stdio: ["ignore", json ? "pipe" : "inherit", "inherit"],
-    env: { ...process.env, CI: "true" },
+/** Asks for a yes. No answer, as when nobody is there to give one, is a no. */
+function confirmed(question: string): Promise<boolean> {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+  return new Promise((done) => {
+    terminal.once("close", () => done(false));
+    terminal.question(question, (answer) => {
+      done(/^y(es)?$/i.test(answer.trim()));
+      terminal.close();
+    });
   });
-  return output ?? "";
 }
 
-async function confirm(question: string): Promise<boolean> {
-  if (!process.stdin.isTTY) return false;
-  const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await prompt.question(`${question} [y/N] `);
-  prompt.close();
-  return /^y(es)?$/i.test(answer.trim());
+type Options = Exclude<ReturnType<typeof readOptions>, "help">;
+
+/** The command line's options, or a usage message and exit code 2 if they're wrong. */
+function readOptions() {
+  try {
+    const { values, positionals } = parseArgs({
+      allowPositionals: true,
+      options: {
+        database: { type: "string" },
+        documents: { type: "string" },
+        extraction: { type: "string" },
+        "dry-run": { type: "boolean" },
+        yes: { type: "boolean" },
+        help: { type: "boolean" },
+      },
+    });
+    if (values.help) return "help";
+    const { database, documents } = values;
+    if (positionals.length !== 1) throw new Error("Give one archive.");
+    // No defaults: the import replaces what they hold.
+    if (!database || !documents) throw new Error("Give both --database and --documents.");
+    if (values["dry-run"] && values.yes) throw new Error("Give --dry-run or --yes, not both.");
+    const archive = resolve(positionals[0]!);
+    return {
+      archive,
+      extraction: resolve(values.extraction ?? join(archive, "extraction")),
+      database: resolve(database),
+      documents: resolve(documents),
+      dryRun: values["dry-run"] ?? false,
+      yes: values.yes ?? false,
+    };
+  } catch (error) {
+    console.error(`${(error as Error).message}\n\n${USAGE}`);
+    process.exit(2);
+  }
 }

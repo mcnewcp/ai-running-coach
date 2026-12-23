@@ -1,20 +1,22 @@
 import { DomainError } from "./errors";
+import type { Database } from "./stores";
 
-// Read-only analysis queries over the structured Athlete Record. D1 has no
-// read-only mode, and it runs every statement in a string it's given, so a
-// query is guarded in layers:
+// Read-only analysis queries over the structured Athlete Record. A query is
+// guarded in layers:
 //
 // 1. `checkReadOnly` scans it as SQLite does (strings, quoted names and
 //    comments) and rejects anything but one SELECT (or WITH … SELECT)
-//    statement: more than one statement, unbalanced parentheses, a statement
-//    starting with anything else (INSERT, PRAGMA, ATTACH …), or a WITH clause
-//    followed by anything but SELECT (a write after a CTE). It looks at the
-//    statement's structure rather than banning words, so names that happen
-//    to be keywords (a column aliased `release`, say) are fine.
+//    statement, saying why: more than one statement, unbalanced parentheses, a
+//    statement starting with anything else (INSERT, PRAGMA, ATTACH …), or a
+//    WITH clause followed by anything but SELECT (a write after a CTE). It
+//    looks at the statement's structure rather than banning words, so names
+//    that happen to be keywords (a column aliased `release`, say) are fine.
 // 2. The checked query runs as a subquery, `SELECT * FROM (<query>)`, where
 //    SQLite's grammar only admits a SELECT: a write, a PRAGMA or a second
 //    statement there is a syntax error, so nothing runs.
-// 3. D1 itself refuses ATTACH and most PRAGMAs (SQLITE_AUTH).
+// 3. It runs on the database's read-only connection, where SQLite itself
+//    refuses to write to the record. That alone wouldn't stop everything: such
+//    a connection can still ATTACH a database, or VACUUM INTO a new file.
 
 /** The most rows a query returns. */
 export const MAX_QUERY_ROWS = 1000;
@@ -31,23 +33,18 @@ export type QueryResult = {
  * Athlete Record and returns at most MAX_QUERY_ROWS rows. Fails, running
  * nothing, if `sql` is anything else.
  */
-export async function runQuery(db: D1Database, sql: string): Promise<QueryResult> {
+export async function runQuery(db: Database, sql: string): Promise<QueryResult> {
   const checked = checkReadOnly(sql);
-  const prefix = "SELECT * FROM (\n";
-  const wrapped = `${prefix}${checked}\n) LIMIT ${MAX_QUERY_ROWS + 1}`;
-  let raw: unknown[][];
+  const wrapped = `SELECT * FROM (\n${checked}\n) LIMIT ${MAX_QUERY_ROWS + 1}`;
+  let result: { columns: string[]; rows: unknown[][] };
   try {
-    raw = await db.prepare(wrapped).raw({ columnNames: true });
+    result = await db.select(wrapped);
   } catch (error) {
-    const message = String(error instanceof Error ? error.message : error)
-      .replace(/^D1_ERROR:\s*/, "")
-      .replace(/:\s*SQLITE_\w+$/, "")
-      .replace(/at offset (\d+)/, (_, offset: string) => `at offset ${Math.max(0, Number(offset) - prefix.length)}`);
-    throw new DomainError(`The query failed: ${message}`);
+    throw new DomainError(`The query failed: ${error instanceof Error ? error.message : error}`);
   }
-  const [columns = [], ...rows] = raw;
+  const { columns, rows } = result;
   return {
-    columns: columns as string[],
+    columns,
     rows: rows.slice(0, MAX_QUERY_ROWS),
     truncated: rows.length > MAX_QUERY_ROWS,
   };

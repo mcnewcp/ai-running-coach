@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MAX_QUERY_ROWS, runQuery } from "../core/query";
+import type { Stores } from "../core/stores";
 import { structured } from "./shared";
 
 /**
@@ -21,8 +22,7 @@ const SCHEMA = `Schema (SQLite). Dates are local calendar dates, TEXT YYYY-MM-DD
 No record stores its Phase or Program: join on the date, e.g. JOIN phases ph ON r.date BETWEEN ph.start_date AND ph.end_date. Weeks run Monday–Sunday: date(r.date, 'weekday 0', '-6 days') is a date's Monday.`;
 
 /** The analysis tool: read-only SQL over the structured Athlete Record. */
-export function registerQueryTools(server: McpServer, env: Env) {
-  const db = env.DB;
+export function registerQueryTools(server: McpServer, { db }: Stores) {
   server.registerTool(
     "query",
     {

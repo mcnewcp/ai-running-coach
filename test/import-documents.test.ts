@@ -1,27 +1,29 @@
-import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ArchiveSource, mirrorDocuments, rebuildDocuments, rebuildStructuredRecord } from "../src/import";
+import { applyDocuments, type ArchiveSource, planDocuments, rebuildDocuments, rebuildStructuredRecord } from "../src/import";
+import type { DocumentStore } from "../src/core/stores";
 import { archiveFixture, fixture } from "./archive-fixture";
-import { callTool, connect, resetDatabase, resetDocuments } from "./mcp";
+import { callTool, connect, obsidian, resetDatabase, resetDocuments, stores } from "./mcp";
 
-// The import rebuilds R2, the runner's vault, from the same checkout of the
-// private archive as D1. These tests import the synthetic archive
+// The import rebuilds the runner's vault from the same checkout of the private
+// archive as the database. These tests import the synthetic archive
 // (test/fixtures/archive) into both stores, then check the vault through the
-// MCP tools.
+// MCP tools. The ones about an edit in the middle of an import call its two
+// steps, planDocuments and applyDocuments, to edit in between: a named
+// exception to the one seam (README, Testing).
 
 beforeEach(async () => {
   await resetDatabase();
-  await resetDocuments();
+  resetDocuments();
 });
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Imports `archive` the way the import command does: D1, then R2. */
+/** Imports `archive` the way the import command does: the database, then the vault. */
 async function importArchive(archive: ArchiveSource = fixture) {
-  await rebuildStructuredRecord(env.DB, archive);
-  return rebuildDocuments({ db: env.DB, bucket: env.DOCUMENTS }, archive);
+  await rebuildStructuredRecord(stores.db, archive);
+  return rebuildDocuments(stores, archive);
 }
 
 async function read(client: Awaited<ReturnType<typeof connect>>, path: string): Promise<string> {
@@ -246,33 +248,51 @@ describe("the document import", () => {
     ]);
   });
 
-  it("wipes the vault's documents before rebuilding it, leaving the rest of the bucket alone", async () => {
+  it("removes the documents the archive doesn't have, leaving everything else in the vault alone", async () => {
     const client = await connect();
     await callTool(client, "write_document", { path: "Stray/note.md", content: "# Stray\n", create_only: true });
-    // Obsidian's own settings, synced to the bucket by Remotely Save.
-    await env.DOCUMENTS.put(".obsidian/app.json", "{}");
+    // Obsidian's own settings.
+    obsidian.save(".obsidian/app.json", "{}");
     await importArchive();
     expect(await callTool(client, "list_documents", { prefix: "Stray/" })).toMatchObject({ documents: [] });
-    // A named exception to the one seam (README, Testing): the tools refuse hidden paths, so read R2 directly.
-    expect(await env.DOCUMENTS.get(".obsidian/app.json")).not.toBeNull();
+    // A named exception to the one seam (README, Testing): the tools refuse hidden paths, so read the vault directly.
+    expect(obsidian.read(".obsidian/app.json")).toBe("{}");
   });
 
-  it("copies the rebuilt vault to another bucket, as the remote target needs, wiping its documents first", async () => {
-    await importArchive();
-    // Stands in for the remote bucket: it has a stray document and Obsidian's settings.
-    const remote = env.REMOTE_DOCUMENTS;
-    await remote.put("Stray/note.md", "# Stray\n");
-    await remote.put(".obsidian/app.json", "{}");
+  it.each<[string, () => void]>([
+    ["edits a document it would replace", () => obsidian.save("Runner Profile.md", "# Edited since\n")],
+    ["edits a document it would remove", () => obsidian.save("Stray/note.md", "# Edited since\n")],
+    ["deletes a document it would replace", () => obsidian.delete("Runner Profile.md")],
+    ["creates a document it would write", () => obsidian.save("Resources/synthetic-rehab.md", "# Created since\n")],
+  ])("changes nothing when the runner %s after it was planned", async (_, edit) => {
+    obsidian.save("Runner Profile.md", "# Old\n");
+    obsidian.save("Stray/note.md", "# Stray\n");
+    await rebuildStructuredRecord(stores.db, fixture);
+    const plan = await planDocuments(stores.db, stores.documents, fixture);
+    edit();
+    const client = await connect();
+    const vault = () => callTool(client, "list_documents");
+    const before = await vault();
+    await expect(applyDocuments(stores.documents, plan)).rejects.toThrow(/changed while the import was running/);
+    expect(await vault()).toEqual(before);
+  });
 
-    await mirrorDocuments(env.DOCUMENTS, remote);
-
-    const listing = async (bucket: R2Bucket) => {
-      const { objects } = await bucket.list();
-      return Promise.all(objects.map(async (o) => [o.key, o.etag, await (await bucket.get(o.key))!.text()]));
+  it("leaves a document it would remove when the runner edits it at the last moment", async () => {
+    const client = await connect();
+    obsidian.save("Stray/note.md", "# Stray\n");
+    await rebuildStructuredRecord(stores.db, fixture);
+    const plan = await planDocuments(stores.db, stores.documents, fixture);
+    // The edit lands straight after the import has looked at the whole vault for the last time.
+    const vault: DocumentStore = {
+      ...stores.documents,
+      async list(prefix) {
+        const documents = await stores.documents.list(prefix);
+        obsidian.save("Stray/note.md", "# Edited since\n");
+        return documents;
+      },
     };
-    const local = await listing(env.DOCUMENTS);
-    expect(local).toHaveLength(10);
-    expect(await listing(remote)).toEqual([[".obsidian/app.json", expect.any(String), "{}"], ...local]);
+    await expect(applyDocuments(vault, plan)).rejects.toThrow(/Stray\/note\.md.*changed/);
+    expect(await read(client, "Stray/note.md")).toBe("# Edited since\n");
   });
 
   it("gives identical results when run twice", async () => {
@@ -286,7 +306,7 @@ describe("the document import", () => {
     const firstReport = await importArchive();
     const first = await vault();
     const secondReport = await importArchive();
-    expect(secondReport).toEqual(firstReport);
+    expect(secondReport).toEqual({ ...firstReport, written: [], unchanged: firstReport.written });
     expect(await vault()).toEqual(first);
     expect(first).toHaveLength(10);
     expect(firstReport.written).toEqual(first.map((d) => d.path));

@@ -1,8 +1,9 @@
 import { roundMiles } from "../core/mileage-cap";
 import type { RunInput } from "../core/runs";
+import type { Database } from "../core/stores";
 
 // The verification report: counts and totals in the archive's files against
-// what ended up in D1. At cutover every row must match.
+// what ended up in the database. At cutover every row must match.
 
 export type Verification = { measure: string; archive: number; imported: number; matches: boolean };
 
@@ -18,11 +19,11 @@ export type ArchiveTotals = {
 
 const NO_SHOE = "no Shoe";
 
-/** Compares the archive's totals with D1's, one row per measure. */
-export async function verify(db: D1Database, archive: ArchiveTotals): Promise<Verification[]> {
+/** Compares the archive's totals with the database's, one row per measure. */
+export async function verify(db: Database, archive: ArchiveTotals): Promise<Verification[]> {
   const count = async (table: string) =>
     (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
-  const { results: shoeMiles } = await db
+  const shoeMiles = await db
     .prepare("SELECT shoe_id AS shoe, SUM(distance_miles) AS miles FROM runs GROUP BY shoe_id")
     .all<{ shoe: string | null; miles: number }>();
   const importedMiles = new Map(shoeMiles.map(({ shoe, miles }) => [shoe ?? NO_SHOE, miles]));

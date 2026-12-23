@@ -3,6 +3,7 @@ import { checkPath } from "./documents";
 import { formatDuration, parseDuration } from "./durations";
 import { placeDate } from "./programs";
 import { type Attributed, checkNumber, HEART_RATE, merge, notFound, optionalText, requiredText } from "./records";
+import type { Database, SqlValue } from "./stores";
 
 // Race Results: the official outcome of one race, linked to its narrative
 // document. Belongs to a Phase by its date (ADR 0003). Whether it's an A-race
@@ -46,7 +47,7 @@ export type PR = { distance: string; raceResult: RaceResult };
 const EMPTY = { pace: null, conditions: null, avgHr: null, placement: null, narrativePath: null, notes: null };
 
 /** Records a Race Result. Fails if no Phase covers its date. */
-export async function logRaceResult(db: D1Database, input: RaceResultInput): Promise<RaceResultWrite> {
+export async function logRaceResult(db: Database, input: RaceResultInput): Promise<RaceResultWrite> {
   const result = check(merge<Fields>({ ...input, ...EMPTY }, input));
   const { program, phase } = await placeDate(db, result.date);
   const row = await db
@@ -61,7 +62,7 @@ export async function logRaceResult(db: D1Database, input: RaceResultInput): Pro
 }
 
 /** Corrects a Race Result. Fails if no Phase covers the new date. */
-export async function updateRaceResult(db: D1Database, correction: RaceResultCorrection): Promise<RaceResultWrite> {
+export async function updateRaceResult(db: Database, correction: RaceResultCorrection): Promise<RaceResultWrite> {
   const { id, kind: _, ...current } = await loadResult(db, correction.id);
   const { id: __, ...changes } = correction;
   const result = check(merge(current, changes));
@@ -78,15 +79,15 @@ export async function updateRaceResult(db: D1Database, correction: RaceResultCor
 }
 
 /** Deletes a Race Result. Returns what was deleted. */
-export async function deleteRaceResult(db: D1Database, id: number): Promise<{ deleted: RaceResult }> {
+export async function deleteRaceResult(db: Database, id: number): Promise<{ deleted: RaceResult }> {
   const result = await loadResult(db, id);
   await db.prepare("DELETE FROM race_results WHERE id = ?").bind(id).run();
   return { deleted: result };
 }
 
 /** Every Race Result, in date order. */
-export async function listRaceResults(db: D1Database): Promise<RaceResult[]> {
-  const { results } = await db.prepare(`${SELECT_RESULTS} ORDER BY date, id`).all<RaceResultRow>();
+export async function listRaceResults(db: Database): Promise<RaceResult[]> {
+  const results = await db.prepare(`${SELECT_RESULTS} ORDER BY date, id`).all<RaceResultRow>();
   return results.map(fromRow);
 }
 
@@ -95,8 +96,8 @@ export async function listRaceResults(db: D1Database): Promise<RaceResult[]> {
  * Distances match ignoring case and spaces, so "5K" and "5 k" are one
  * distance. Sorted by distance.
  */
-export async function listPRs(db: D1Database): Promise<{ prs: PR[] }> {
-  const { results } = await db
+export async function listPRs(db: Database): Promise<{ prs: PR[] }> {
+  const results = await db
     .prepare(`${SELECT_RESULTS} ORDER BY official_time_seconds, date, id`)
     .all<RaceResultRow>();
   const fastest = new Map<string, RaceResult>();
@@ -159,7 +160,7 @@ type RaceResultRow = {
   is_a_race: number;
 };
 
-function values(result: Fields): unknown[] {
+function values(result: Fields): SqlValue[] {
   return [
     result.date,
     result.name,
@@ -174,7 +175,7 @@ function values(result: Fields): unknown[] {
   ];
 }
 
-async function loadResult(db: D1Database, id: number): Promise<RaceResult> {
+async function loadResult(db: Database, id: number): Promise<RaceResult> {
   const row = await db.prepare(`${SELECT_RESULTS} WHERE r.id = ?`).bind(id).first<RaceResultRow>();
   if (!row) notFound("Race Result", id);
   return fromRow(row);

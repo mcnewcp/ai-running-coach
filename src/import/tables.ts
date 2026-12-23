@@ -1,18 +1,14 @@
-// Whole-database operations the import needs: emptying D1, and dumping it as
-// SQL to copy it to another D1 (the remote one). They name no tables, so they
-// keep up with the schema on their own.
+import type { Database, SqlValue, Statement } from "../core/stores";
+
+// Emptying, copying and comparing whole databases. It names no tables, so it
+// keeps up with the schema on its own.
 
 /** The Athlete Record's tables, parents before the tables that reference them. */
-async function recordTables(db: D1Database): Promise<string[]> {
-  const { results } = await db
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' " +
-        "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name",
-    )
-    .all<{ name: string }>();
+async function recordTables(db: Database): Promise<string[]> {
+  const names = await db.tables();
   const parents = new Map<string, string[]>();
-  for (const { name } of results) {
-    const { results: keys } = await db.prepare(`PRAGMA foreign_key_list("${name}")`).all<{ table: string }>();
+  for (const name of names) {
+    const keys = await db.prepare(`PRAGMA foreign_key_list("${name}")`).all<{ table: string }>();
     parents.set(name, keys.map((key) => key.table).filter((table) => table !== name));
   }
   const ordered: string[] = [];
@@ -21,50 +17,54 @@ async function recordTables(db: D1Database): Promise<string[]> {
     for (const parent of parents.get(table) ?? []) visit(parent);
     ordered.push(table);
   };
-  for (const { name } of results) visit(name);
+  for (const name of names) visit(name);
   return ordered;
 }
 
 /** Empties every table, keeping the schema. */
-export async function wipe(db: D1Database): Promise<void> {
-  const tables = await recordTables(db);
-  if (tables.length === 0) return;
-  await db.batch(tables.reverse().map((table) => db.prepare(`DELETE FROM "${table}"`)));
+export async function wipe(db: Database): Promise<void> {
+  await db.batch(emptying(db, await recordTables(db)));
 }
+
+const emptying = (db: Database, tables: string[]): Statement[] =>
+  tables.toReversed().map((table) => db.prepare(`DELETE FROM "${table}"`));
+
+type Row = Record<string, SqlValue>;
+
+const rowsOf = (db: Database, table: string): Promise<Row[]> => db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all<Row>();
 
 /**
- * SQL statements that make another D1 with the same schema identical to this
- * one: they empty every table, then insert every row, ids included. Run them
- * in order.
+ * Makes `db` hold exactly the record `source` holds, which has the same
+ * schema. It's one transaction: if it fails, or is cut off, `db` still holds
+ * the record it held.
  */
-export async function dumpStatements(db: D1Database): Promise<string[]> {
-  const tables = await recordTables(db);
-  const statements = [...tables].reverse().map((table) => `DELETE FROM "${table}"`);
+export async function replaceRecord(db: Database, source: Database): Promise<void> {
+  const tables = await recordTables(source);
+  const statements = emptying(db, tables);
   for (const table of tables) {
-    const { results } = await db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all<Record<string, unknown>>();
-    for (const row of results) {
+    for (const row of await rowsOf(source, table)) {
       const columns = Object.keys(row);
-      statements.push(
-        `INSERT INTO "${table}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map((c) => literal(row[c])).join(", ")})`,
-      );
+      const insert = `INSERT INTO "${table}" (${columns.map((name) => `"${name}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+      statements.push(db.prepare(insert).bind(...Object.values(row)));
     }
   }
-  return statements;
+  await db.batch(statements);
 }
 
-/** One SELECT returning each table's row count, as a column named after the table. */
-export async function rowCountsQuery(db: D1Database): Promise<string> {
-  const tables = await recordTables(db);
-  return `SELECT ${tables.map((table) => `(SELECT COUNT(*) FROM "${table}") AS "${table}"`).join(", ")}`;
+/** Whether the two databases hold the same record, down to the last id. */
+export async function sameRecord(a: Database, b: Database): Promise<boolean> {
+  const contents = async (db: Database) => {
+    const tables = await db.tables();
+    return JSON.stringify(await Promise.all(tables.map(async (table) => [table, await rowsOf(db, table)])));
+  };
+  return (await contents(a)) === (await contents(b));
 }
 
-/** A value as an SQL literal. */
-function literal(value: unknown): string {
-  if (value === null || value === undefined) return "NULL";
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error(`Can't dump the number ${value}.`);
-    return String(value);
+/** How many rows each table of the record has. */
+export async function countRows(db: Database): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  for (const table of await db.tables()) {
+    counts.set(table, (await db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).first<{ n: number }>())!.n);
   }
-  if (typeof value === "string") return `'${value.replaceAll("'", "''")}'`;
-  throw new Error(`Can't dump a ${typeof value} value.`);
+  return counts;
 }

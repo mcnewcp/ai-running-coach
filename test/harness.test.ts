@@ -1,24 +1,17 @@
-// Checks the harness itself, so this is the one file that touches bindings
-// directly. Later tickets rely on these pieces being there.
-import { env } from "cloudflare:workers";
+// Checks the harness itself: the other tests rely on these pieces being there.
 import { describe, expect, it } from "vitest";
-import { connect } from "./mcp";
+import { callTool, connect, obsidian } from "./mcp";
 
 describe("test harness", () => {
-  it("reaches the Worker's tools through an MCP client", async () => {
+  it("reaches the server's tools through an MCP client", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toContain("today");
   });
 
-  it("has a local D1 database with every migration applied", async () => {
-    const { results } = await env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id").all();
-    expect(results.map((row) => row.name)).toEqual(env.TEST_MIGRATIONS.map((m) => m.name));
-  });
-
-  it("has a local R2 bucket", async () => {
-    await env.DOCUMENTS.put("harness-check.md", "# Synthetic");
-    const object = await env.DOCUMENTS.get("harness-check.md");
-    expect(await object?.text()).toBe("# Synthetic");
+  it("has the runner's files and the coach's documents in the same vault", async () => {
+    obsidian.save("harness-check.md", "# Synthetic");
+    const client = await connect();
+    expect(await callTool(client, "read_document", { path: "harness-check.md" })).toMatchObject({ content: "# Synthetic" });
   });
 });

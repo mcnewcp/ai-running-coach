@@ -1,7 +1,10 @@
-import { listDocuments, writeDocument } from "../core/documents";
+import { checkNewPath, findDocument, listDocuments, withoutByteOrderMark, writeDocument } from "../core/documents";
+import { isSameName } from "../core/document-names";
+import { DomainError } from "../core/errors";
 import { listPrograms } from "../core/programs";
 import { listRaceResults } from "../core/race-results";
 import { RUNNER_PROFILE_PATH } from "../core/runner-profile";
+import type { Database, DocumentReader, DocumentStore, Stores } from "../core/stores";
 import { type ArchiveSource, readRequired } from "./archive";
 import {
   CHECK_INS_PATH,
@@ -17,28 +20,47 @@ import { STRUCTURE_PATH } from "./structure";
 import { type Excerpt, findSection, type Link, relevel, replaceLinks, wholeFile } from "./markdown";
 import { type LinkTarget, type Part, readVaultConfig, VAULT_CONFIG_PATH } from "./vault-config";
 
-// The document half of the re-runnable import: rebuilds the runner's vault in
-// R2 (README, "Documents") from the same archive checkout as D1. It wipes the
-// vault's documents and writes each one through the domain core, rewriting
-// links that pointed into the archive's layout. It's deterministic: running
-// it twice gives identical documents.
+// The document half of the re-runnable import: makes the runner's vault
+// (README, "Documents") what the same archive checkout as the structured
+// record says it should be, rewriting links that pointed into the archive's
+// layout. It first plans every change without making any, then makes them
+// through the domain core, touching only what differs: the vault is synced, so
+// every write and removal happens on the runner's devices too. It's
+// deterministic: running it twice gives identical documents.
 
-/** What the document import did. */
-export type DocumentsReport = {
-  /** The vault paths written, sorted. */
-  written: string[];
+/** What the runner should know about the documents, whether or not they've been written yet. */
+export type DocumentIssues = {
   /** Links left as they were, because the import couldn't tell where they go now. */
   unrewrittenLinks: { source: string; link: string; reason: string }[];
   /** Documents the vault should have but doesn't, e.g. a Phase's Plan or a section the vault config names. */
   missing: { source: string; message: string }[];
-  /** Things the runner should look at, though the import went ahead. */
+  /** Things the runner should look at, though the import goes ahead. */
   warnings: { source: string; message: string }[];
+};
+
+/** What the document import will do, and the version of each document it was worked out from. */
+export type DocumentsPlan = DocumentIssues & {
+  write: { path: string; content: string }[];
+  replace: { path: string; content: string; version: string }[];
+  /** Documents the archive doesn't have. */
+  remove: { path: string; version: string }[];
+  unchanged: string[];
+};
+
+/** What the document import did: vault paths, sorted. */
+export type DocumentsReport = DocumentIssues & {
+  /** New documents. */
+  written: string[];
+  replaced: string[];
+  removed: string[];
+  /** Documents that were as they should be already, so nothing touched them. */
+  unchanged: string[];
 };
 
 /** The archive's Program folders, each with plans/ and logs/ inside. */
 const PROGRAMS = "programs/";
 
-/** The records a legacy data file held, now in the structured record (D1). */
+/** The records a legacy data file held, now in the structured record. */
 const STRUCTURED: Record<string, string> = {
   [RUNS_PATH]: "Runs",
   [PREBUILD_RUNS_PATH]: "Runs",
@@ -55,12 +77,89 @@ type Piece = { from: string; excerpt: Excerpt };
 /** A document to write: archive pieces, composed into its content once their links are rewritten. */
 type Draft = { path: string; pieces: Piece[]; compose: (bodies: string[]) => string };
 
-/** Wipes the vault's documents and rebuilds them from the archive. */
-export async function rebuildDocuments(
-  store: { db: D1Database; bucket: R2Bucket },
-  archive: ArchiveSource,
-): Promise<DocumentsReport> {
-  const report: DocumentsReport = { written: [], unrewrittenLinks: [], missing: [], warnings: [] };
+/** Makes the vault's documents what the archive says they should be. */
+export async function rebuildDocuments(stores: Stores, archive: ArchiveSource): Promise<DocumentsReport> {
+  return applyDocuments(stores.documents, await planDocuments(stores.db, stores.documents, archive));
+}
+
+/**
+ * Works out what would make the documents in `vault` what the archive says
+ * they should be, and changes nothing. `db` holds the record imported from the
+ * same archive. Fails, naming every document it's about, if the vault can't
+ * take one of them.
+ */
+export async function planDocuments(db: Database, vault: DocumentReader, archive: ArchiveSource): Promise<DocumentsPlan> {
+  const { documents, ...issues } = draftDocuments(archive);
+  const paths = new Set(documents.map(({ path }) => path));
+  const plan: DocumentsPlan = { write: [], replace: [], remove: [], unchanged: [], ...issues };
+  plan.missing.push(...(await unresolvedLinks(db, paths)));
+  plan.remove = (await listDocuments(vault, "")).filter(({ path }) => !paths.has(path));
+
+  const problems = clashes([...paths]);
+  const leaving = new Set(plan.remove.map(({ path }) => path));
+  for (const { path, content } of documents) {
+    try {
+      checkNewPath(path);
+      await vault.check(path, content, leaving);
+    } catch (error) {
+      if (!(error instanceof DomainError)) throw error;
+      problems.push(error.message);
+      continue;
+    }
+    const current = await findDocument(vault, path);
+    if (current === null) plan.write.push({ path, content });
+    else if (current.content === withoutByteOrderMark(content)) plan.unchanged.push(path);
+    else plan.replace.push({ path, content, version: current.version });
+  }
+  if (problems.length > 0) throw new DomainError(`The vault can't take these documents:\n${problems.map((line) => `  ${line}`).join("\n")}`);
+  return plan;
+}
+
+/** What's wrong with the vault having every one of `paths`: two that a device can't tell apart. */
+function clashes(paths: string[]): string[] {
+  return paths.flatMap((path, index) => {
+    const other = paths.slice(index + 1).find((other) => {
+      const [a, b] = [path.split("/"), other.split("/")];
+      const depth = a.findIndex((segment, depth) => segment !== b[depth]);
+      return b[depth] !== undefined && isSameName(a[depth]!, b[depth]);
+    });
+    return other === undefined ? [] : [`"${path}" and "${other}" have names the runner's other devices can't tell apart.`];
+  });
+}
+
+const pathsOf = (documents: { path: string }[]): string[] => documents.map(({ path }) => path);
+
+/** Fails if a document `plan` is about has changed since it was made: the runner may have edited it. */
+export async function checkDocuments(vault: DocumentReader, { write, replace, remove }: DocumentsPlan): Promise<void> {
+  const now = new Map((await listDocuments(vault, "")).map(({ path, version }) => [path, version]));
+  const changed = [
+    ...pathsOf([...replace, ...remove].filter(({ path, version }) => now.get(path) !== version)),
+    ...pathsOf(write).filter((path) => now.has(path)),
+  ];
+  if (changed.length > 0) throw new DomainError(`These documents changed while the import was running: ${changed.join(", ")}.`);
+}
+
+/** Makes the changes of `plan`, and no others. Fails, before the first one, if `checkDocuments` does. */
+export async function applyDocuments(vault: DocumentStore, plan: DocumentsPlan): Promise<DocumentsReport> {
+  const { write, replace, remove, unchanged, ...issues } = plan;
+  await checkDocuments(vault, plan);
+
+  // First, because a new document may differ only by case from one that goes.
+  for (const { path, version } of remove) {
+    const { status } = await vault.delete(path, version);
+    if (status === "conflict") throw new DomainError(`${path} changed while the import was running, so it wasn't removed.`);
+  }
+  for (const { path, content, version } of [...replace, ...write.map((document) => ({ ...document, version: null }))]) {
+    const condition = version === null ? { createOnly: true as const } : { expectedVersion: version };
+    const result = await writeDocument(vault, { path, content, condition });
+    if (result.status !== "written") throw new Error(`Couldn't write ${path}: ${result.message}`);
+  }
+  return { written: pathsOf(write), replaced: pathsOf(replace), removed: pathsOf(remove), unchanged, ...issues };
+}
+
+/** The documents the archive makes, sorted by path, with their links rewritten. */
+function draftDocuments(archive: ArchiveSource): DocumentIssues & { documents: { path: string; content: string }[] } {
+  const report: DocumentIssues = { unrewrittenLinks: [], missing: [], warnings: [] };
   const config = readVaultConfig(archive);
   const drafts: Draft[] = [];
   /** Where each archive file copied whole now lives in the vault. */
@@ -126,32 +225,26 @@ export async function rebuildDocuments(
       return target;
     });
 
-  await wipe(store.bucket);
-  const seen = new Set<string>();
+  const documents = new Map<string, string>();
   for (const draft of drafts.sort((a, b) => compare(a.path, b.path))) {
-    if (seen.has(draft.path)) {
-      report.warnings.push({
+    if (documents.has(draft.path)) {
+      report.missing.push({
         source: draft.pieces[0]?.from ?? draft.path,
         message: `Another document is already at ${draft.path}, so this one isn't in the vault.`,
       });
       continue;
     }
-    seen.add(draft.path);
-    const content = draft.compose(draft.pieces.map((piece) => rewrite(piece, draft.path).join("\n")));
-    const result = await writeDocument(store.bucket, { path: draft.path, content, condition: { createOnly: true } });
-    if (result.status !== "written") throw new Error(`Couldn't write ${draft.path}: ${result.message}`);
-    report.written.push(draft.path);
+    documents.set(draft.path, draft.compose(draft.pieces.map((piece) => rewrite(piece, draft.path).join("\n"))));
   }
-  report.missing.push(...(await unresolvedLinks(store.db, new Set(report.written))));
-  return report;
+  return { documents: [...documents].map(([path, content]) => ({ path, content })), ...report };
 }
 
 /**
  * The structured record's links into the vault that don't resolve: a Phase's
- * Plan or a Race Result's narrative that isn't among the `written` paths.
+ * Plan or a Race Result's narrative that isn't among the vault's `paths`.
  */
-async function unresolvedLinks(db: D1Database, written: Set<string>): Promise<DocumentsReport["missing"]> {
-  const missing = (path: string | null): path is string => path !== null && !written.has(path);
+async function unresolvedLinks(db: Database, paths: Set<string>): Promise<DocumentIssues["missing"]> {
+  const missing = (path: string | null): path is string => path !== null && !paths.has(path);
   const plans = (await listPrograms(db)).flatMap((program) =>
     program.phases
       .filter((phase) => missing(phase.planPath))
@@ -254,36 +347,6 @@ function readPart(archive: ArchiveSource, part: Part): Excerpt | null {
   const text = readRequired(archive, part.from);
   if (!part.section) return wholeFile(text);
   return findSection(text, part.section, part.heading ?? true);
-}
-
-/**
- * Makes `to`'s documents an exact copy of `from`'s: wipes them, copies every
- * document across, then checks both list the same paths and versions (R2's
- * version is the content's MD5, so equal versions mean equal content).
- * Anything in `to` that isn't a document is left alone.
- */
-export async function mirrorDocuments(from: R2Bucket, to: R2Bucket): Promise<void> {
-  await wipe(to);
-  const documents = await listDocuments(from, "");
-  for (const { path } of documents) {
-    const object = (await from.get(path))!;
-    await to.put(path, await object.arrayBuffer(), { httpMetadata: object.httpMetadata });
-  }
-  const copied = await listDocuments(to, "");
-  if (JSON.stringify(copied) !== JSON.stringify(documents)) {
-    throw new Error(`The copied documents don't match: ${documents.length} documents, ${copied.length} copied.`);
-  }
-}
-
-/**
- * Deletes every document in the vault. Anything else in the bucket, like the
- * Obsidian settings Remotely Save syncs, is left alone.
- */
-async function wipe(bucket: R2Bucket): Promise<void> {
-  const documents = await listDocuments(bucket, "");
-  for (let i = 0; i < documents.length; i += 1000) {
-    await bucket.delete(documents.slice(i, i + 1000).map((d) => d.path));
-  }
 }
 
 function compare(a: string, b: string): number {
