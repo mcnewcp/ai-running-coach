@@ -1,6 +1,7 @@
 // What `coach status` and `coach tools` say, with the server really running
 // (in this process) and a stand-in for what systemd reports.
 import { chmodSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type HomeServer, homeServer } from "./home-server";
@@ -87,7 +88,35 @@ describe("coach status", () => {
     expect(code).toBe(1);
   });
 
-  it("fails when the server doesn't answer", async () => {
+  it("asks again when the service has only just started and doesn't answer yet", async () => {
+    // Passes everything on to the server, except the first connection, which it drops.
+    let dropped = 0;
+    const slowStarter = createServer((client) => {
+      if (dropped++ === 0) return void client.destroy();
+      const onward = connect(Number(url.port), url.hostname);
+      client.pipe(onward).pipe(client);
+      client.on("error", () => onward.destroy());
+      onward.on("error", () => client.destroy());
+    });
+    await new Promise<void>((resolve) => slowStarter.listen(0, url.hostname, resolve));
+    try {
+      server.configure({
+        COACH_PORT: String((slowStarter.address() as AddressInfo).port),
+        COACH_DATABASE: storage.database,
+        COACH_DOCUMENTS: storage.documents,
+        COACH_SYNC_SERVICE: SYNC,
+      });
+      const { code, output } = await server.coach(["status"]);
+      expect(dropped).toBeGreaterThan(1);
+      expect(output).not.toContain("✗");
+      expect(code).toBe(0);
+    } finally {
+      slowStarter.close();
+    }
+  });
+
+  it("fails when the server doesn't answer and the service started a while ago", async () => {
+    running(server, { ExecMainStartTimestamp: seconds(new Date(Date.now() - 60_000)) });
     server.configure({ COACH_PORT: "1", COACH_DATABASE: storage.database, COACH_DOCUMENTS: storage.documents });
     const { code, output } = await server.coach(["status"]);
     expect(output).toMatch(/✗ Database +/);

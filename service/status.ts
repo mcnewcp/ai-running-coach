@@ -1,11 +1,15 @@
 // `coach status`: whether the service is running what's deployed, with its
 // stores in reach. It never prints anything from the Athlete Record.
 import { statSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
 import { Problem, type ServiceConfig } from "./config.ts";
 import { release } from "./releases.ts";
 import { withServer } from "./server.ts";
 import { UNIT, unitState } from "./systemd.ts";
 import { installedUnit, renderUnit } from "./unit.ts";
+
+/** How long after systemd counts the service as started it may take to answer. */
+const STARTING_MILLISECONDS = 5000;
 
 /** One line of the report. `ok` is null for something that wasn't checked. */
 type Check = { name: string; ok: boolean | null; detail: string };
@@ -21,7 +25,7 @@ export async function reportStatus(config: ServiceConfig): Promise<boolean> {
     checkService(service, started),
     checkDeployed(config, changedSinceStart),
     checkUnit(config, service, changedSinceStart),
-    ...(await checkStores(config, service.MainPID)),
+    ...(await checkStores(config, service.MainPID, started)),
     checkSync(config),
   ];
   for (const { name, ok, detail } of checks) {
@@ -71,11 +75,13 @@ function checkUnit(
 }
 
 /** Asks the server itself, because only it can say whether the stores are in reach from inside the fence. */
-async function checkStores(config: ServiceConfig, pid: string): Promise<Check[]> {
-  const answers = await withServer(config, async (server) => ({
-    database: await server.problemWith("query", { sql: "SELECT 1" }),
-    documents: await server.problemWith("list_documents", {}),
-  })).catch((error: unknown) => {
+async function checkStores(config: ServiceConfig, pid: string, started: number | null): Promise<Check[]> {
+  const ask = () =>
+    withServer(config, async (server) => ({
+      database: await server.problemWith("query", { sql: "SELECT 1" }),
+      documents: await server.problemWith("list_documents", {}),
+    }));
+  const answers = await onceItAnswers(started, ask).catch((error: unknown) => {
     if (!(error instanceof Problem)) throw error;
     return { database: error.message, documents: error.message };
   });
@@ -83,6 +89,19 @@ async function checkStores(config: ServiceConfig, pid: string): Promise<Check[]>
     answers.database === null ? checkDatabase(config) : { name: "Database", ok: false, detail: answers.database },
     answers.documents === null ? checkDocuments(config, pid) : { name: "Documents", ok: false, detail: answers.documents },
   ];
+}
+
+/** What `ask` gives. A service that has only just started is asked again until it answers: it counts as started before it listens. */
+async function onceItAnswers<T>(started: number | null, ask: () => Promise<T>): Promise<T> {
+  const starting = () => started !== null && Date.now() < started * 1000 + STARTING_MILLISECONDS;
+  for (;;) {
+    try {
+      return await ask();
+    } catch (error) {
+      if (!(error instanceof Problem) || !starting()) throw error;
+      await wait(250);
+    }
+  }
 }
 
 function checkDatabase({ database, databaseFolder }: ServiceConfig): Check {
