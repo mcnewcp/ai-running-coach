@@ -1,10 +1,11 @@
 // A made-up home server in a temporary folder, for testing `coach`
 // (service/cli.ts) as the runner runs it: a process of its own. What it calls
-// on a real machine and CI hasn't got, systemd and sudo, are stand-ins on its
-// PATH. Their output is copied from a real systemd.
+// on a real machine and CI hasn't got, systemd, sudo and Incus, are stand-ins on
+// its PATH. Their output is copied from a real systemd.
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Incus } from "./incus";
 import { temporaryFolder } from "./temporary-folder";
 
 const REPO = join(import.meta.dirname, "..");
@@ -22,7 +23,15 @@ export class HomeServer {
   readonly configFile = join(this.home, "coach.conf");
   /** Where the runner would install the unit. */
   readonly installedUnit = join(this.folder, "installed.service");
+  /** Settings for a nightly backup, which the server has none of unless a test gives it these. */
+  readonly backup = {
+    COACH_BACKUP_DRIVE: "/mnt/drive",
+    COACH_BACKUP_REPOSITORY: "/mnt/drive/coach",
+    COACH_BACKUP_PASSWORD_FILE: join(this.home, "restic.password"),
+    COACH_RESTIC: "/usr/bin/restic",
+  };
   private readonly bin = join(this.folder, "bin");
+  readonly incus: Incus;
 
   constructor(settings: Settings = {}) {
     for (const folder of [this.app, this.documents, this.bin]) mkdirSync(folder, { recursive: true });
@@ -30,10 +39,12 @@ export class HomeServer {
     // Wrappers, so that a deployed copy doesn't take 120 MB.
     this.command("node", `exec "${process.execPath}" "$@"`);
     this.command("npm", `PATH="${process.env.PATH}" exec npm "$@"`);
+    this.command("claude", 'echo "2.1.0 (Claude Code)"');
     // As for a unit that isn't installed.
     this.systemd("ai-running-coach.service", { LoadState: "not-found", ActiveState: "inactive", MainPID: "0" });
     this.command("systemctl", `for unit; do :; done; cat "${this.bin}/$unit" 2>/dev/null || echo LoadState=not-found`);
     this.command("sudo", `printf '%s\\n' "$@" > "${this.folder}/sudo"`);
+    this.incus = new Incus(join(this.folder, "incus"), this.bin);
     this.configure(settings);
   }
 
@@ -43,6 +54,7 @@ export class HomeServer {
       COACH_USER: "runner",
       COACH_APP: this.app,
       COACH_NODE: join(this.bin, "node"),
+      COACH_CLAUDE: join(this.bin, "claude"),
       COACH_REPOSITORY: join(this.folder, "repository"),
       COACH_DATABASE: join(this.databaseFolder, "record.sqlite"),
       COACH_DOCUMENTS: this.documents,

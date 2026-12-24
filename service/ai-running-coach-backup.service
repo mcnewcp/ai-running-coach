@@ -1,0 +1,70 @@
+# The nightly backup of the database and the coach's vault folder (docs/home-server.md),
+# started by ai-running-coach-backup.timer.
+#
+# This is a template, like the service's own: `coach unit` fills it in. Change the
+# template or the configuration, never the installed unit.
+
+[Unit]
+Description=AI Running Coach nightly backup
+Documentation=https://github.com/mcnewcp/ai-running-coach/blob/main/docs/home-server.md
+RequiresMountsFor="@APP@"
+# Wanted, not required: without the drive the job still runs, to record that it was missing.
+# (systemd 256 or later. An older one skips the line.)
+WantsMountsFor="@DRIVE@"
+
+[Service]
+Type=oneshot
+# systemd follows a symlink when it binds a folder into the fence, and from the
+# inside the job can't tell. So this looks from the outside, which is what + does.
+ExecStartPre=+/usr/bin/test ! -L "@DOCUMENTS@"
+ExecStart="@APP@/current/node" service/cli.ts backup --config "@CONFIG@"
+# A run that takes longer counts as cut off (LONGEST_RUN_MINUTES in src/backup-state.ts).
+TimeoutStartSec=@MINUTES@min
+SyslogIdentifier=ai-running-coach-backup
+
+# From here on it's the fence: the service's (ai-running-coach.service), but the stores are
+# here only to read, and there's no network at all.
+User=@USER@
+WorkingDirectory=@APP@/current
+UMask=0077
+
+# Of the drive, only this project's repository is visible. A path with a - may be missing:
+# the job then says what's wrong, which a unit that can't start couldn't.
+ProtectHome=tmpfs
+TemporaryFileSystem=/mnt:ro /media:ro /srv:ro
+BindReadOnlyPaths="@APP@" "@CONFIG@"
+BindReadOnlyPaths="-@RESTIC@" "-@PASSWORDFILE@" "-@DATABASEFOLDER@" "-@DOCUMENTS@"
+BindPaths="-@REPOSITORY@"
+# Its own folder, /var/lib/ai-running-coach-backup: the report on how the backups went, which
+# the service reads, and for as long as a backup takes, the copy that's about to be stored.
+StateDirectory=ai-running-coach-backup
+StateDirectoryMode=0700
+# The rest of the system is read-only.
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+
+PrivateNetwork=yes
+# No Unix sockets: the user may be in a group whose socket (Docker, Incus) is as good as root.
+RestrictAddressFamilies=AF_INET AF_INET6
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+PrivateIPC=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+MemoryMax=1G

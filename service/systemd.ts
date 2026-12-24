@@ -4,6 +4,9 @@ import { Problem } from "./config.ts";
 
 /** The unit's name. */
 export const UNIT = "ai-running-coach.service";
+/** The nightly backup's units: the job, and the timer that starts it. */
+export const BACKUP_UNIT = "ai-running-coach-backup.service";
+export const BACKUP_TIMER = "ai-running-coach-backup.timer";
 
 /** What systemd says about `unit`. A property it doesn't report is empty. */
 export function unitState<Name extends string>(unit: string, ...names: Name[]): Record<Name, string> {

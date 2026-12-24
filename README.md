@@ -16,10 +16,11 @@ A TypeScript server on Node.js serves the MCP tools over Streamable HTTP on `/mc
 
 - [`src/core/`](src/core/): the domain core, which holds the business logic.
 - [`src/adapters/`](src/adapters/): the core's stores on SQLite and a folder (see [The stores](#the-stores)).
-- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
+- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. The session tools' one also takes where the backup warning comes from (see [Starting a coaching session](#starting-a-coaching-session)). [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
 - [`src/server.ts`](src/server.ts): serves the MCP server over HTTP.
 - [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts), and [`src/address.ts`](src/address.ts) for where to listen, which `coach` reads too), opens the stores and starts serving.
-- [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it.
+- [`src/backup-state.ts`](src/backup-state.ts): the nightly backup's report on itself, and the warning made from it. `coach` writes the report, and both `coach` and the server read it.
+- [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it, and does the same for the coach's VM.
 
 ### Running the server
 
@@ -40,6 +41,8 @@ The configuration is environment variables. `npm start` also reads them from a `
 | `COACH_DOCUMENTS` | The documents folder, which must exist. Required. |
 | `COACH_HOST` | The address to listen on. Default `127.0.0.1`, which only this machine can reach. |
 | `COACH_PORT` | The port to listen on. Default `8787`. |
+| `COACH_BACKUP_REPOSITORY` | Where the [nightly backup](docs/home-server.md#the-backup) goes. The server only looks at whether it's set: if it is, `get_coaching_context` warns when the backup needs attention. |
+| `COACH_BACKUP_STATE` | The folder with the backup's report on itself. Only for tests and trials: the installed backup always uses the default, `/var/lib/ai-running-coach-backup`. |
 
 For development, use made-up stores in `.local/`, which is gitignored (see [Private data on the development machine](#private-data-on-the-development-machine)):
 
@@ -78,7 +81,7 @@ If no timezone is passed and there's no Runner Profile, or its `timezone` is mis
 
 ### Starting a coaching session
 
-`get_coaching_context(timezone?)` returns, in one call, everything a coaching session starts from: `today` (as the `today` tool gives it), the `runnerProfile` (content, version and frontmatter `properties`), the active `program` (with its Phases) and `phase`, the active Phase's `plan` document (see [Programs and Phases](#programs-and-phases)), this Monday–Sunday `week`'s miles so far against its Mileage Cap, `recentRuns` (the 14 days ending today, newest first) and the active `shoes` with their mileage. Missing pieces come back empty rather than failing: no Runner Profile (when a timezone is given), no Program covering today, no Plan linked or written, no Runs. In the core it's `getCoachingContext` in [`src/core/session.ts`](src/core/session.ts).
+`get_coaching_context(timezone?)` returns, in one call, everything a coaching session starts from: `today` (as the `today` tool gives it), the `runnerProfile` (content, version and frontmatter `properties`), the active `program` (with its Phases) and `phase`, the active Phase's `plan` document (see [Programs and Phases](#programs-and-phases)), this Monday–Sunday `week`'s miles so far against its Mileage Cap, `recentRuns` (the 14 days ending today, newest first) and the active `shoes` with their mileage. `backupWarning` says what's wrong with the [nightly backup](docs/home-server.md#the-backup) on the home server, for the coach to pass on, or is null. Missing pieces come back empty rather than failing: no Runner Profile (when a timezone is given), no Program covering today, no Plan linked or written, no Runs. In the core it's `getCoachingContext` in [`src/core/session.ts`](src/core/session.ts), except for `backupWarning`: that isn't part of the Athlete Record, so the tool adds it, from [`src/backup-state.ts`](src/backup-state.ts).
 
 ### Programs and Phases
 
@@ -283,10 +286,11 @@ A few tests go beyond the seam:
 - The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. The tests of an edit in the middle of an import call its two steps, `planDocuments` and `applyDocuments`, since the edit has to land between them or inside the second. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`.
 - [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself, and checks the record it leaves through the tools. It also compares what's on disk before and after, since no tool shows that nothing was touched, and opens the database directly once, to add a trigger that makes the import fail.
 - [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, that it keeps its stores across a restart, and that it has them to itself. It also checks which HTTP requests the server refuses.
-- `test/service-*.test.ts` run the `coach` command ([docs/home-server.md](docs/home-server.md)) as a process of its own, on the made-up home server in [`test/home-server.ts`](test/home-server.ts): a temporary folder, with stand-ins for `systemctl` and `sudo`. They can't show that systemd applies the fence. `coach fence` does that on the machine itself.
+- `test/service-*.test.ts` run the `coach` command ([docs/home-server.md](docs/home-server.md)) as a process of its own, on the made-up home server in [`test/home-server.ts`](test/home-server.ts): a temporary folder, with stand-ins for `systemctl`, `sudo` and `incus` ([`test/incus.ts`](test/incus.ts)). They can't show that systemd applies the fence or that the VM's firewall works. `coach fence` and `coach vm fence` do that on the machine itself. `test/service-login-expiry.test.ts` runs the hook that warns about the coach's login directly.
+- [`test/service-backup.test.ts`](test/service-backup.test.ts) makes real backups with restic, in a scratch repository on `/dev/shm`, and restores them, comparing counts through `query` and `list_documents`. It opens the database directly once, to hold a half-finished write while a backup runs, and writes the backup's report by hand to test what the coach is told about one that's old, cut off or damaged. Without restic installed the tests that need it are skipped, and say so. CI installs it.
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
-- [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself.
+- [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:

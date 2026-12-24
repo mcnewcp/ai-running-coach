@@ -16,9 +16,9 @@ import { registerStrengthSessionTools } from "./tools/strength-sessions";
  * over the domain core, named in the domain language (GLOSSARY.md), and
  * registered by its area's module in src/tools/.
  */
-export function createServer(stores: Stores): McpServer {
+export function createServer(stores: Stores, backupWarning: () => string | null): McpServer {
   const server = new McpServer({ name: "ai-running-coach", version: "0.1.0" });
-  registerSessionTools(server, stores);
+  registerSessionTools(server, stores, backupWarning);
   registerProgramTools(server, stores);
   registerRunTools(server, stores);
   registerShoeTools(server, stores);

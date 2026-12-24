@@ -15,5 +15,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The backup's tests run the real one.
+      - run: sudo apt-get update && sudo apt-get install --yes restic
       - run: npm run typecheck
       - run: npm test

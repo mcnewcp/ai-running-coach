@@ -1,0 +1,26 @@
+#!/bin/sh
+# In the coach's VM: when the coach's Claude login ends, which no use of it
+# puts off (docs/home-server.md, "Renewing the login").
+#
+# With no argument it's the hook Claude Code runs at every message from the
+# runner, and what it prints is passed to the coach. Within 7 days of the end,
+# and when it can't tell when that is, it has the coach tell the runner. Every
+# message, not only a chat's first one, because a chat can stay open for days.
+#
+# With --date it prints the date, or fails.
+set -u
+
+milliseconds=$(grep -o '"refreshTokenExpiresAt": *[0-9]*' "$HOME/.claude/.credentials.json" 2>/dev/null | head -n 1 | grep -o '[0-9]*$')
+ends=${milliseconds%???}
+
+if [ "${1:-}" = --date ]; then
+  [ -n "$ends" ] && exec date -d "@$ends" +%Y-%m-%d
+  exit 1
+fi
+
+renew='To renew it, they run this on the home server: @APP@/coach vm login'
+if [ -z "$ends" ]; then
+  echo "When your login on this machine ends couldn't be read, so nobody will be warned before it does and you stop answering. Tell the runner, unless you already have in this chat. $renew"
+elif [ "$ends" -le $(($(date +%s) + 7 * 24 * 60 * 60)) ]; then
+  echo "Your login on this machine ends on $(date -d "@$ends" '+%A, %B %-d'), and then you stop answering until the runner renews it. Tell them, with the date, unless you already have in this chat. $renew"
+fi

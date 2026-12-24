@@ -1,0 +1,37 @@
+{
+  "permissions": {
+    "allow": ["mcp__ai-running-coach", "Read"],
+    "deny": [
+      "Bash",
+      "Monitor",
+      "REPL",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "Read(//home/coach/.claude/.credentials.json)"
+    ],
+    "disableBypassPermissionsMode": "disable"
+  },
+  "allowManagedPermissionRulesOnly": true,
+  "enabledMcpjsonServers": ["ai-running-coach"],
+  "allowedMcpServers": [{ "serverUrl": "@URL@" }],
+  "allowManagedMcpServersOnly": true,
+  "disableClaudeAiConnectors": true,
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
+  "enableArtifact": false,
+  "autoMemoryEnabled": false,
+  "allowManagedHooksOnly": true,
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "/usr/local/lib/ai-running-coach/login-expiry", "timeout": 10 }]
+      }
+    ]
+  },
+  "env": {
+    "DISABLE_UPDATES": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  }
+}

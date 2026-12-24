@@ -102,6 +102,42 @@ describe("coach fence", () => {
     expect(server.lastSudo().at(-1)).toBe("service/probe.ts");
   });
 
+  it("proves the backup's fence too, when there's a backup", async () => {
+    const server = homeServer();
+    server.configure(server.backup);
+    await install(server);
+    const before = await server.coach(["fence"]);
+    expect(before.output).toMatch(/ai-running-coach-backup\.service isn't installed/);
+    expect(before.code).toBe(1);
+
+    const name = "ai-running-coach-backup.service";
+    copyFileSync(join(server.app, name), `${server.installedUnit}-backup`);
+    server.systemd(name, { LoadState: "loaded", FragmentPath: `${server.installedUnit}-backup` });
+    expect((await server.coach(["fence"])).code).toBe(0);
+    const sudo = server.lastSudo();
+    expect(sudo.slice(-2)).toEqual(["service/probe.ts", "backup"]);
+    expect(sudo).toContain('--property=BindPaths="-/mnt/drive/coach"');
+    expect(sudo.join("\n")).not.toMatch(/ExecStart|Timeout/);
+  });
+
+  it("proves nothing about the backup without a fence", async () => {
+    const server = homeServer();
+    server.configure({ ...server.backup, COACH_BACKUP_DRIVE: join(server.folder, "drive"), COACH_BACKUP_REPOSITORY: join(server.folder, "drive/coach") });
+    mkdirSync(join(server.app, "current"));
+    mkdirSync(join(server.folder, "drive/coach"), { recursive: true });
+    const probe = [process.execPath, `--env-file=${server.configFile}`, join(REPO, "service/probe.ts"), "backup"];
+    const { code, output } = await server.run(probe);
+    expect(code).toBe(1);
+    expect(output).toMatch(/✓ write in the backup's repository/);
+    expect(output).toMatch(/✗ write beside the backup's repository/);
+    expect(output).toMatch(/✗ write in the documents folder/);
+    expect(output).toMatch(/✗ write in the database's folder/);
+    expect(output).toMatch(/✓ read the documents folder/);
+    expect(output).toMatch(/✓ read the database's folder/);
+    expect(output).toMatch(/✗ open a Unix socket/);
+    for (const folder of [server.documents, server.databaseFolder, join(server.folder, "drive/coach")]) expect(readdirSync(folder)).toEqual([]);
+  });
+
   it("proves nothing without a fence: each thing that should be refused is reported, and nothing is left behind", async () => {
     const server = homeServer();
     mkdirSync(join(server.app, "current"));

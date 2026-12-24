@@ -2,17 +2,18 @@
 // stores in reach. It never prints anything from the Athlete Record.
 import { statSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
+import { backupStanding, type BackupReport, readBackupReport } from "../src/backup-state.ts";
 import { Problem, type ServiceConfig } from "./config.ts";
-import { release } from "./releases.ts";
+import { describe, release } from "./releases.ts";
 import { withServer } from "./server.ts";
-import { UNIT, unitState } from "./systemd.ts";
+import { BACKUP_TIMER, BACKUP_UNIT, UNIT, unitState } from "./systemd.ts";
 import { installedUnit, renderUnit } from "./unit.ts";
 
 /** How long after systemd counts the service as started it may take to answer. */
 const STARTING_MILLISECONDS = 5000;
 
 /** One line of the report. `ok` is null for something that wasn't checked. */
-type Check = { name: string; ok: boolean | null; detail: string };
+export type Check = { name: string; ok: boolean | null; detail: string };
 
 /** Prints the report, and returns whether all is well. */
 export async function reportStatus(config: ServiceConfig): Promise<boolean> {
@@ -21,13 +22,18 @@ export async function reportStatus(config: ServiceConfig): Promise<boolean> {
   const started = service.ActiveState === "active" ? Number(service.ExecMainStartTimestamp.replace("@", "")) : null;
   const changedSinceStart = (time: Date) => started !== null && Math.floor(time.getTime() / 1000) > started;
 
-  const checks = [
+  return printChecks([
     checkService(service, started),
     checkDeployed(config, changedSinceStart),
     checkUnit(config, service, changedSinceStart),
     ...(await checkStores(config, service.MainPID, started)),
     checkSync(config),
-  ];
+    checkBackup(config),
+  ]);
+}
+
+/** Prints a line for each check, and returns whether none found anything wrong. */
+export function printChecks(checks: Check[]): boolean {
   for (const { name, ok, detail } of checks) {
     console.log(`${ok === null ? "-" : ok ? "✓" : "✗"} ${name.padEnd(10)}  ${detail}`);
   }
@@ -48,7 +54,6 @@ function checkDeployed({ app }: ServiceConfig, changedSinceStart: (time: Date) =
   const name = "Deployed";
   const [current, previous] = [release(app, "current"), release(app, "previous")];
   if (!current) return { name, ok: false, detail: "nothing" };
-  const describe = ({ ref, commit }: { ref: string; commit: string }) => `${ref} (${commit.slice(0, 12)})`;
   const deployed = `${describe(current)}${previous ? `, previous copy ${describe(previous)}` : ""}`;
   return changedSinceStart(current.since)
     ? { name, ok: false, detail: `${deployed}, but the service started before that: sudo systemctl restart ${UNIT}` }
@@ -139,4 +144,36 @@ function checkSync({ syncService }: ServiceConfig): Check {
   if (!syncService) return { name, ok: null, detail: "not checked: COACH_SYNC_SERVICE isn't set" };
   const { ActiveState } = unitState(syncService, "ActiveState");
   return { name, ok: ActiveState === "active", detail: ActiveState || "unknown" };
+}
+
+/** Whether the nightly backup is on and the last one worked. */
+function checkBackup(config: ServiceConfig): Check {
+  const name = "Backup";
+  const wrong = (detail: string): Check => ({ name, ok: false, detail });
+  if (!config.backup && [BACKUP_UNIT, BACKUP_TIMER].some((unit) => installedUnit(unit) !== null)) {
+    return wrong("COACH_BACKUP_REPOSITORY isn't set, but its units are still installed: coach unit says how to remove them");
+  }
+  if (!config.backup) return { name, ok: null, detail: "none: COACH_BACKUP_REPOSITORY isn't set" };
+  if ([BACKUP_UNIT, BACKUP_TIMER].some((unit) => installedUnit(unit) !== renderUnit(config, unit))) {
+    return wrong("its units aren't installed as the configuration and the deployed copy give them: coach unit says how");
+  }
+  const timer = unitState(BACKUP_TIMER, "ActiveState", "UnitFileState");
+  if (timer.ActiveState !== "active" || timer.UnitFileState !== "enabled") {
+    return wrong(`it doesn't run at night: sudo systemctl enable --now ${BACKUP_TIMER}`);
+  }
+
+  let report: BackupReport | null;
+  try {
+    report = readBackupReport(config.backup.state);
+  } catch (error) {
+    return wrong(`its report can't be read: ${(error as Error).message}`);
+  }
+  const { wrong: what, problem, lastGood } = backupStanding(report, new Date());
+  const last = lastGood ? `the last good one was ${lastGood}` : "there has been no good one yet";
+  const { ActiveState: job } = unitState(BACKUP_UNIT, "ActiveState");
+  if (what === "failed") return wrong(`failed: ${problem!.replace(/\.$/, "")}; ${last}: see journalctl -u ${BACKUP_UNIT}`);
+  if (job === "failed") return wrong(`failed before it could say why; ${last}: see journalctl -u ${BACKUP_UNIT}`);
+  if (what === "never") return wrong(`never made: sudo systemctl start ${BACKUP_UNIT}`);
+  if (what === "overdue") return wrong(`it hasn't run when it should have; ${last}: see journalctl -u ${BACKUP_UNIT}`);
+  return { name, ok: true, detail: lastGood ?? "the first one is running" };
 }

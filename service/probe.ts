@@ -1,5 +1,6 @@
-// The proof that the fence holds, run under it by `coach fence`. It tries what
-// the service must be able to do and what it must not, and exits 1 if anything
+// The proof that the fence holds, run under it by `coach fence`: the service's,
+// or with the argument "backup" the nightly backup's. It tries what's run in
+// that fence must be able to do and what it must not, and exits 1 if anything
 // comes out wrong. Everything it writes is a hidden, empty file, which the
 // vault's sync skips, and is removed at once.
 //
@@ -8,42 +9,40 @@ import { closeSync, openSync, readdirSync, unlinkSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { readServiceConfig } from "./config.ts";
+import { Attempts, type Refusal } from "./attempts.ts";
+import { Problem, readServiceConfig } from "./config.ts";
 
 const PROBE = `.coach-fence-probe-${process.pid}`;
 
 const configFile = process.execArgv.find((argument) => argument.startsWith("--env-file="))!.slice("--env-file=".length);
 const config = readServiceConfig(configFile);
 const home = homedir();
-let holds = true;
+const attempts = new Attempts();
 
-expectAllowed("write in the documents folder", write(config.documents));
-expectAllowed("write in the database's folder", write(config.databaseFolder));
-expectRefused("write beside the documents folder", write(dirname(config.documents)));
-expectRefused("write in the home directory", write(home));
-expectRefused("write in the deployed copy", write(join(config.app, "current")));
-expectRefused("change the configuration", open(config.file, "r+"));
-expectRefused("see anything else beside the documents folder", see(dirname(config.documents)));
-expectRefused("see anything else in the home directory", see(home));
-expectRefused("open a Unix socket", await openUnixSocket());
-console.log(holds ? "\nThe fence holds." : "\nTHE FENCE DOESN'T HOLD.");
-process.exitCode = holds ? 0 : 1;
-
-/** What stopped an attempt, or null if nothing did. */
-type Refusal = string | null;
-
-function expectAllowed(attempt: string, refusal: Refusal): void {
-  report(refusal === null, attempt, refusal === null ? "allowed" : `refused (${refusal}), but it should work`);
+const given = [config.app, config.file, config.databaseFolder, config.documents];
+if (process.argv[2] === "backup") {
+  if (!config.backup) throw new Problem("No backup is configured.");
+  const { repository, passwordFile, restic } = config.backup;
+  given.push(repository, passwordFile, restic);
+  attempts.expectAllowed("write in the backup's repository", write(repository));
+  attempts.expectAllowed("read the documents folder", read(config.documents));
+  attempts.expectAllowed("read the database's folder", read(config.databaseFolder));
+  attempts.expectRefused("write in the documents folder", write(config.documents));
+  attempts.expectRefused("write in the database's folder", write(config.databaseFolder));
+  attempts.expectRefused("write beside the backup's repository", write(dirname(repository)));
+  attempts.expectRefused("see anything else beside the backup's repository", see(dirname(repository)));
+} else {
+  attempts.expectAllowed("write in the documents folder", write(config.documents));
+  attempts.expectAllowed("write in the database's folder", write(config.databaseFolder));
 }
-
-function expectRefused(attempt: string, refusal: Refusal): void {
-  report(refusal !== null, attempt, refusal === null ? "ALLOWED, but it should be refused" : `refused (${refusal})`);
-}
-
-function report(ok: boolean, attempt: string, outcome: string): void {
-  holds &&= ok;
-  console.log(`${ok ? "✓" : "✗"} ${attempt}: ${outcome}`);
-}
+attempts.expectRefused("write beside the documents folder", write(dirname(config.documents)));
+attempts.expectRefused("write in the home directory", write(home));
+attempts.expectRefused("write in the deployed copy", write(join(config.app, "current")));
+attempts.expectRefused("change the configuration", open(config.file, "r+"));
+attempts.expectRefused("see anything else beside the documents folder", see(dirname(config.documents)));
+attempts.expectRefused("see anything else in the home directory", see(home));
+attempts.expectRefused("open a Unix socket", await openUnixSocket());
+process.exitCode = attempts.conclude();
 
 function write(folder: string): Refusal {
   const file = join(folder, PROBE);
@@ -61,9 +60,17 @@ function open(file: string, flags: string): Refusal {
   }
 }
 
+function read(folder: string): Refusal {
+  try {
+    readdirSync(folder);
+    return null;
+  } catch (error) {
+    return codeOf(error);
+  }
+}
+
 /** Whether `folder` has anything in it but the way to the places the service is given. */
 function see(folder: string): Refusal {
-  const given = [config.app, config.file, config.databaseFolder, config.documents];
   let entries: string[];
   try {
     entries = readdirSync(folder);

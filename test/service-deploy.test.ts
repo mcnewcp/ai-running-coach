@@ -17,7 +17,7 @@ class Repository {
     mkdirSync(this.folder);
     this.git("init", "--quiet", "--initial-branch=main");
     // The command, and what it shares with the server.
-    for (const path of ["service", "src/address.ts"]) cpSync(join(REPO, path), join(this.folder, path), { recursive: true });
+    for (const path of ["service", "src/address.ts", "src/backup-state.ts"]) cpSync(join(REPO, path), join(this.folder, path), { recursive: true });
     this.write("package.json", JSON.stringify({ name: "synthetic", version: "1.0.0", type: "module" }));
     this.write("package-lock.json", JSON.stringify({ name: "synthetic", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "synthetic", version: "1.0.0" } } }));
     this.commit("one");
@@ -67,6 +67,14 @@ describe("coach deploy", () => {
     repository.commit("two");
     repository.git("switch", "--quiet", "--create", "elsewhere");
     expect(deployedVersion(server)).toBe("one");
+  });
+
+  it("says to bring the coach's VM up to date too, when there is one", async () => {
+    const server = homeServer({ COACH_CLAUDE: undefined });
+    new Repository(server);
+    expect((await server.coach(["deploy", "v1"])).output).not.toContain("coach vm update");
+    server.configure({ COACH_HOST: "10.231.47.1", COACH_CLIENTS: "10.231.47.2" });
+    expect((await server.coach(["deploy", "v1"])).output).toContain("coach vm update");
   });
 
   it("takes a branch, a tag or a commit, as the repository has it now", async () => {

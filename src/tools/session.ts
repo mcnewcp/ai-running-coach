@@ -8,7 +8,7 @@ import { documentSchema, phaseSchema, programSchema, structured } from "./shared
 import { shoeSchema } from "./shoes";
 
 /** The session tools: what day it is, and what a coaching session starts from. */
-export function registerSessionTools(server: McpServer, stores: Stores) {
+export function registerSessionTools(server: McpServer, stores: Stores, backupWarning: () => string | null) {
   server.registerTool(
     "today",
     {
@@ -33,6 +33,7 @@ export function registerSessionTools(server: McpServer, stores: Stores) {
         "Today's date; the Runner Profile; the active Program (with its Phases) and Phase; the active Phase's Plan; " +
         "this Monday–Sunday week's miles so far and its Mileage Cap; " +
         `the Runs of the last ${RECENT_RUN_DAYS} days; and the active Shoes with their mileage. ` +
+        "Also a warning to pass on to the runner if the nightly backup of their Athlete Record needs attention. " +
         "Missing pieces come back empty (null or []) rather than failing. " +
         homeTimezoneRule,
       inputSchema: z.object({ timezone }),
@@ -59,10 +60,14 @@ export function registerSessionTools(server: McpServer, stores: Stores) {
         ),
         recentRuns: z.array(runSchema).describe(`Runs in the ${RECENT_RUN_DAYS} days ending today, newest first`),
         shoes: z.array(shoeSchema).describe("Active Shoes with their mileage, sorted by identifier"),
+        backupWarning: z
+          .string()
+          .nullable()
+          .describe("What's wrong with the nightly backup of the Athlete Record. If it isn't null, tell the runner before anything else"),
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ timezone }) => structured(await getCoachingContext(stores, new Date(), timezone)),
+    async ({ timezone }) => structured({ ...(await getCoachingContext(stores, new Date(), timezone)), backupWarning: backupWarning() }),
   );
 }
 

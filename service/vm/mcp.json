@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ai-running-coach": {
+      "type": "http",
+      "url": "@URL@"
+    }
+  }
+}

@@ -27,14 +27,38 @@ COACH_DATABASE=/home/runner/.local/share/ai-running-coach/record.sqlite
 COACH_DOCUMENTS="/home/runner/Vault/Coach"
 
 # Where the server listens. Until the coach has a VM of its own, keep it on
-# this machine only.
+# this machine only. For the VM, it's this machine's address on the VM's own
+# network, a private one that nothing else uses, e.g. 10.11.12.1.
 COACH_HOST=127.0.0.1
 COACH_PORT=8787
 
 # Who else gets through when COACH_HOST isn't a loopback address: IP addresses
-# or ranges, separated by spaces. There's no sign-in, so name only the coach's VM.
+# or ranges, separated by spaces. There's no sign-in, so name only the coach's VM:
+# its address on that network, e.g. 10.11.12.2.
 #COACH_CLIENTS=
+
+# The Claude Code to put in the coach's VM. It's copied at every `coach vm update`.
+#COACH_CLAUDE=/home/runner/.local/bin/claude
 
 # The system service that syncs the vault to your devices. `coach status` says
 # whether it's active. Leave it out if there's none.
 #COACH_SYNC_SERVICE=obsidian-sync.service
+
+# The nightly backup (docs/home-server.md, "The backup"). Leave all of these out
+# and there's none.
+#
+# Where the backup drive is mounted, and this project's own restic repository, a
+# folder on it. If another project backs up to the same drive, never use its repository.
+#COACH_BACKUP_DRIVE=/mnt/backup
+#COACH_BACKUP_REPOSITORY=/mnt/backup/ai-running-coach
+
+# The file that holds the repository's password, private to you (mode 0600). Not
+# the password itself. Keep the password in your password manager too.
+#COACH_BACKUP_PASSWORD_FILE=/home/runner/.config/ai-running-coach/restic.password
+
+# restic, 0.17 or later.
+#COACH_RESTIC=/usr/bin/restic
+
+# When it runs each night, in the machine's time zone: 05:00 if you leave it out.
+# Keep it clear of other heavy jobs on the machine.
+#COACH_BACKUP_AT=05:00

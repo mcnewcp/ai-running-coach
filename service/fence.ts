@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { checkedPath, Problem, type ServiceConfig } from "./config.ts";
-import { UNIT, unitState } from "./systemd.ts";
+import { BACKUP_UNIT, UNIT, unitState } from "./systemd.ts";
 import { installedUnit } from "./unit.ts";
 
 /** The lines of the unit's [Service] section that are about running the server, and not the fence. */
@@ -16,6 +16,8 @@ type Options = {
   read?: string[];
   /** Whether it can run while the service does. */
   besideService?: boolean;
+  /** Whether it's the nightly backup's fence, and not the service's. */
+  backup?: boolean;
   /** Print the command instead of running it. */
   print?: boolean;
 };
@@ -24,9 +26,10 @@ type Options = {
  * Runs a script of the deployed copy as the server itself is run: the same
  * user, places, limits and environment. Returns its exit code.
  */
-export function runFenced(config: ServiceConfig, script: string[], { read = [], besideService, print }: Options): number {
-  const unit = installedUnit();
-  if (unit === null) throw new Problem("The service isn't installed, and the fence is the installed unit's. coach unit says how to install it.");
+export function runFenced(config: ServiceConfig, script: string[], { read = [], besideService, backup, print }: Options): number {
+  const name = backup ? BACKUP_UNIT : UNIT;
+  const unit = installedUnit(name);
+  if (unit === null) throw new Problem(`${name} isn't installed, and the fence is the installed unit's. coach unit says how to install it.`);
   if (!besideService && !print) checkStopped();
 
   const properties = [

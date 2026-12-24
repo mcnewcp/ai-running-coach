@@ -37,6 +37,9 @@ export type Release = Origin & {
   since: Date;
 };
 
+/** What a copy was made from, for a message. */
+export const describe = ({ ref, commit }: Pick<Origin, "ref" | "commit">) => `${ref} (${commit.slice(0, 12)})`;
+
 /** The copy that's `current` or `previous`, or null if there's none. */
 export function release(app: string, place: "current" | "previous"): Release | null {
   const link = join(app, place);
