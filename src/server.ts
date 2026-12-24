@@ -12,13 +12,18 @@ const GRACE_MILLISECONDS = 2000;
 /**
  * Serves the MCP tools over Streamable HTTP on `/mcp`, and nothing else.
  * There's no sign-in: whoever can reach `address` can use the Athlete Record,
- * so it must never be one the internet can reach (ADR 0005).
+ * so it must never be one the internet can reach (ADR 0005). `backupWarning`
+ * says what the coach is to tell the runner about their backups, if anything.
  */
-export async function serve(stores: Stores, address: Address): Promise<{ url: URL; close(): Promise<void> }> {
+export async function serve(
+  stores: Stores,
+  address: Address,
+  backupWarning: () => string | null = () => null,
+): Promise<{ url: URL; close(): Promise<void> }> {
   // Only the error: requests and results hold Athlete Record data.
   const onerror = (error: Error) => console.error(`MCP request failed: ${error.message}`);
   // Stateless: each request gets its own McpServer, over the same stores.
-  const mcp = createMcpHandler(() => createServer(stores), { onerror });
+  const mcp = createMcpHandler(() => createServer(stores, backupWarning), { onerror });
   const handle = toNodeHandler(mcp, { onerror });
 
   const http = createHttpServer((request, response) => {

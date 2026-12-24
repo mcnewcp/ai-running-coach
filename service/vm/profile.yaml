@@ -1,0 +1,38 @@
+# The Incus profile of the coach's VM (docs/home-server.md, "The coach's VM").
+# A template, like the units: `coach vm create` fills in the names between @
+# signs and gives it to Incus.
+#
+# It has a disk and a network of its own and nothing else. Don't add a device
+# that shares a folder of the host: the VM never sees the vault or the database.
+description: The running coach's VM
+config:
+  limits.cpu: "2"
+  limits.memory: 2GiB
+  # Not by Incus: ai-running-coach-vm.service starts it, once its firewall is loaded.
+  boot.autostart: "false"
+  cloud-init.user-data: |
+    #cloud-config
+    timezone: @TIMEZONE@
+    # Instead of the image's own user, who could become root: the user the coach runs as, who can't.
+    users:
+      - name: coach
+        gecos: The running coach
+        shell: /bin/bash
+        lock_passwd: true
+    package_update: true
+    package_upgrade: true
+    packages:
+      - ca-certificates
+      # Security updates install by themselves.
+      - unattended-upgrades
+devices:
+  root:
+    type: disk
+    path: /
+    pool: running-coach
+    size: 10GiB
+  eth0:
+    type: nic
+    name: eth0
+    network: coachbr0
+    ipv4.address: @VM@

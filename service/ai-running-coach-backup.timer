@@ -1,0 +1,14 @@
+# Starts the nightly backup (ai-running-coach-backup.service) at COACH_BACKUP_AT, in the
+# machine's time zone (docs/home-server.md). `coach unit` fills it in.
+
+[Unit]
+Description=AI Running Coach nightly backup
+Documentation=https://github.com/mcnewcp/ai-running-coach/blob/main/docs/home-server.md
+
+[Timer]
+OnCalendar=*-*-* @AT@:00
+# After a night the machine was off, it runs once at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

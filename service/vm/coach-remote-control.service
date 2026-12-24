@@ -1,0 +1,28 @@
+# In the coach's VM: Claude Code's Remote Control in the coach's project, which
+# is what the runner opens from the web or their phone (docs/home-server.md,
+# "The coach's VM"). `coach vm update` installs it, and `coach vm login` turns
+# it on, once its questions have been answered in a terminal: here it would
+# wait for the answers forever.
+
+[Unit]
+Description=The running coach, through Claude Code's Remote Control
+Wants=network-online.target
+After=network-online.target
+# Never give up: the internet can be away for hours, and a login that's no longer good may be renewed.
+StartLimitIntervalSec=0
+
+[Service]
+User=coach
+WorkingDirectory=/srv/coach
+# No --debug-file, ever: it writes whole conversations to disk.
+ExecStart=/usr/local/bin/claude remote-control
+StandardInput=null
+# However it ended: after some 10 minutes without internet it exits, and what with isn't documented.
+Restart=always
+RestartSec=10
+RestartSteps=6
+RestartMaxDelaySec=300
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

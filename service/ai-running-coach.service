@@ -7,7 +7,8 @@
 [Unit]
 Description=AI Running Coach MCP server
 Documentation=https://github.com/mcnewcp/ai-running-coach/blob/main/docs/home-server.md
-After=network.target
+# Incus, because its network for the coach's VM has the address the server listens on once there is one.
+After=network.target incus.service incus-startup.service
 RequiresMountsFor="@APP@" "@DATABASEFOLDER@" "@DOCUMENTS@"
 # Never give up: the documents folder may be missing for a while, e.g. while the vault syncs afresh.
 StartLimitIntervalSec=0

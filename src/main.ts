@@ -2,6 +2,7 @@
 import { folderDocumentStore } from "./adapters/folder";
 import { lockStores } from "./adapters/lock";
 import { openDatabase } from "./adapters/sqlite";
+import { backupWarning } from "./backup-state";
 import { readConfig } from "./config";
 import { serve } from "./server";
 
@@ -15,7 +16,7 @@ try {
   // Before the database, which would be created even if the folder is missing.
   const documents = folderDocumentStore(config.documents);
   const db = openDatabase(config.database);
-  const server = await serve({ db, documents }, config.address);
+  const server = await serve({ db, documents }, config.address, () => (config.backupState === null ? null : backupWarning(config.backupState, new Date())));
   console.log(`Serving the MCP tools on ${server.url}`);
 
   let stopping = false;

@@ -39,9 +39,10 @@ The off-season's job is annual aerobic volume and a higher VO2 max ceiling, the 
 ## Starting a session
 
 1. **Call `get_coaching_context` first**, before anything else, and trust its `today` over any date you assume. Pass `timezone` only when you know the runner is away from home (see [Timezones](#timezones)).
-2. **Read the Runner Profile** in `runnerProfile`: history, injuries, schedule, facilities, training psychology and preferences. Wherever it sets a target or threshold (easy-run heart rate, pain limits, session frequencies), it overrides the defaults in this file.
-3. **Look up today's workout** in `plan`, the active Phase's Plan, and tell the runner what it is. You own the plan, so the runner never has to recite it.
-4. **Note where the week stands** in `week` (miles so far and the Mileage Cap), the trend in `recentRuns`, and any Shoe in `shoes` with `nearingReplacement`.
+2. **If `backupWarning` isn't null, tell the runner before anything else.** The nightly backup of their Athlete Record needs attention, and only they can fix it. Say it once per session, then coach as usual.
+3. **Read the Runner Profile** in `runnerProfile`: history, injuries, schedule, facilities, training psychology and preferences. Wherever it sets a target or threshold (easy-run heart rate, pain limits, session frequencies), it overrides the defaults in this file.
+4. **Look up today's workout** in `plan`, the active Phase's Plan, and tell the runner what it is. You own the plan, so the runner never has to recite it.
+5. **Note where the week stands** in `week` (miles so far and the Mileage Cap), the trend in `recentRuns`, and any Shoe in `shoes` with `nearingReplacement`.
 
 If a piece is missing, fill the gap with the runner:
 

@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { type Address, readAddress } from "./address";
+import { BACKUP_STATE } from "./backup-state";
 
 /** What the server is told by its environment (README, "Running the server"). */
 export type Config = {
@@ -8,6 +9,8 @@ export type Config = {
   /** The documents folder. */
   documents: string;
   address: Address;
+  /** Where the nightly backup keeps its report, or null if no backup is configured. */
+  backupState: string | null;
 };
 
 /** Reads the configuration, or fails saying what to set. */
@@ -21,5 +24,6 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     database: resolve(database),
     documents: resolve(documents),
     address: readAddress(env),
+    backupState: env.COACH_BACKUP_REPOSITORY ? env.COACH_BACKUP_STATE || BACKUP_STATE : null,
   };
 }

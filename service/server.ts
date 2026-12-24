@@ -1,6 +1,6 @@
 // The installed server, seen as any MCP client on this machine sees it.
-import { endpointAt } from "../src/address.ts";
-import { Problem, type ServiceConfig } from "./config.ts";
+import { type Address, endpointAt } from "../src/address.ts";
+import { Problem } from "./config.ts";
 
 const TIMEOUT_MILLISECONDS = 5000;
 
@@ -9,11 +9,13 @@ export type InstalledServer = {
   tools(): Promise<string[]>;
   /** Calls a tool. Returns null if it worked, or what went wrong. Never what it returned, which is Athlete Record data. */
   problemWith(tool: string, args: Record<string, unknown>): Promise<string | null>;
+  /** How many rows each table has, by `query`, and how many documents there are, by `list_documents`. */
+  counts(): Promise<Map<string, number>>;
 };
 
-/** Connects to the server the configuration describes, and closes the connection when `use` is done. */
-export async function withServer<T>(config: ServiceConfig, use: (server: InstalledServer) => Promise<T>): Promise<T> {
-  const url = endpointAt(config);
+/** Connects to the server at `address`, and closes the connection when `use` is done. */
+export async function withServer<T>(address: Address, use: (server: InstalledServer) => Promise<T>): Promise<T> {
+  const url = endpointAt(address);
   // Only here, because it's a dependency: until a copy is deployed there may be none.
   const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client").catch(() => {
     throw new Problem("The MCP client isn't installed here. Use the deployed copy's coach command, or run npm ci first.");
@@ -24,6 +26,11 @@ export async function withServer<T>(config: ServiceConfig, use: (server: Install
   } catch (error) {
     throw new Problem(`Nothing answers MCP at ${url}: ${reasonOf(error)}`);
   }
+  const result = async (name: string, args: Record<string, unknown>) => {
+    const { isError, structuredContent } = await client.callTool({ name, arguments: args }, { timeout: TIMEOUT_MILLISECONDS });
+    if (isError) throw new Problem(`The server at ${url} couldn't answer ${name}.`);
+    return structuredContent as Record<string, unknown[]>;
+  };
   try {
     return await use({
       async tools() {
@@ -36,6 +43,15 @@ export async function withServer<T>(config: ServiceConfig, use: (server: Install
         } catch (error) {
           return reasonOf(error);
         }
+      },
+      async counts() {
+        const { rows: tables } = await result("query", {
+          sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        });
+        const counted = (tables as [string][]).map(([name]) => `SELECT '${name}', (SELECT COUNT(*) FROM "${name}")`);
+        const { rows } = await result("query", { sql: counted.join(" UNION ALL ") });
+        const { documents } = await result("list_documents", {});
+        return new Map([...(rows as [string, number][]), ["documents", documents!.length]]);
       },
     });
   } finally {

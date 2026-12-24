@@ -4,12 +4,9 @@ import { copyFileSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { homeServer, type HomeServer } from "./home-server";
+import { values } from "./unit-file";
 
 const rendered = (server: HomeServer) => readFileSync(join(server.app, "ai-running-coach.service"), "utf8");
-
-/** Every value of a directive in a unit, in order. */
-const values = (unit: string, name: string) =>
-  unit.split("\n").flatMap((line) => (line.startsWith(`${name}=`) ? [line.slice(name.length + 1).trim()] : []));
 
 describe("coach unit", () => {
   it("fills the unit in from the configuration, with nothing left to fill in", async () => {
@@ -57,6 +54,14 @@ describe("coach unit", () => {
       await server.coach(["unit"]);
       expect(values(rendered(server), "IPAddressAllow")).toEqual(["localhost"]);
     }
+  });
+
+  it("starts after Incus, whose network for the coach's VM has the address the server listens on", async () => {
+    const server = homeServer();
+    await server.coach(["unit"]);
+    expect(values(rendered(server), "After").join(" ").split(" ")).toEqual(expect.arrayContaining(["incus.service", "incus-startup.service"]));
+    // Only the order: without Incus, or when it fails, the server starts all the same.
+    expect(rendered(server)).not.toMatch(/^(Requires|Wants|BindsTo)=.*incus/m);
   });
 
   it("says how to install it, until the installed one is the same", async () => {

@@ -162,6 +162,75 @@ describe("coach status", () => {
   });
 });
 
+describe("coach status, for the nightly backup", () => {
+  const JOB = "ai-running-coach-backup.service";
+  const TIMER = "ai-running-coach-backup.timer";
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const good = { started: ago(9), finished: ago(9), problem: null, lastSuccess: ago(9) };
+
+  /** Sets a backup up as installed, with what it recorded and what systemd says of its units. */
+  async function withBackup(record: object | null, { job = {}, timer = {} }: Record<"job" | "timer", Record<string, string>> | Record<string, never> = {}) {
+    const state = join(server.folder, "state");
+    mkdirSync(state);
+    if (record) writeFileSync(join(state, "status.json"), JSON.stringify(record));
+    server.configure({ COACH_PORT: url.port, COACH_DATABASE: storage.database, COACH_DOCUMENTS: storage.documents, ...server.backup, COACH_BACKUP_STATE: state });
+    await server.coach(["unit"]);
+    for (const [name, properties] of [
+      [JOB, { ActiveState: "inactive", Result: "success", ...job }],
+      [TIMER, { ActiveState: "active", UnitFileState: "enabled", ...timer }],
+    ] as const) {
+      const installed = join(server.folder, `installed-${name}`);
+      copyFileSync(join(server.app, name), installed);
+      server.systemd(name, { LoadState: "loaded", FragmentPath: installed, ...properties });
+    }
+  }
+
+  it("says when the last good one was", async () => {
+    await withBackup(good);
+    const { code, output } = await server.coach(["status"]);
+    expect(output).toMatch(/✓ Backup +9 hours ago/);
+    expect(code).toBe(0);
+  });
+
+  const problems: [string, object | null, Parameters<typeof withBackup>[1], RegExp][] = [
+    ["failed, and why", { ...good, problem: "restic backup failed: synthetic." }, { job: { ActiveState: "failed" }, timer: {} }, /✗ Backup +failed: restic backup failed: synthetic; the last good one was 9 hours ago/],
+    ["hasn't run for days", { ...good, lastSuccess: ago(80) }, {}, /✗ Backup +.*3 days ago/],
+    ["never ran", null, {}, /✗ Backup +never made: sudo systemctl start/],
+    ["failed before it could record that", good, { job: { ActiveState: "failed" }, timer: {} }, /✗ Backup +.*journalctl -u ai-running-coach-backup\.service/],
+    ["has its timer off", good, { job: {}, timer: { ActiveState: "inactive", UnitFileState: "disabled" } }, /✗ Backup +.*enable --now ai-running-coach-backup\.timer/],
+  ];
+  it.each(problems)("fails when it %s", async (_, record, units, message) => {
+    await withBackup(record, units);
+    const { code, output } = await server.coach(["status"]);
+    expect(output).toMatch(message);
+    expect(code).toBe(1);
+  });
+
+  it("fails when its units aren't what the configuration gives, or aren't installed", async () => {
+    await withBackup(good);
+    writeFileSync(join(server.folder, `installed-${TIMER}`), "[Timer]\n");
+    expect((await server.coach(["status"])).output).toMatch(/✗ Backup +.*coach unit/);
+    server.systemd(TIMER, { LoadState: "not-found" });
+    const { code, output } = await server.coach(["status"]);
+    expect(output).toMatch(/✗ Backup +.*coach unit/);
+    expect(code).toBe(1);
+  });
+
+  it("fails when none is configured but its units are still installed", async () => {
+    await withBackup(good);
+    server.configure({ COACH_PORT: url.port, COACH_DATABASE: storage.database, COACH_DOCUMENTS: storage.documents });
+    const { code, output } = await server.coach(["status"]);
+    expect(output).toMatch(/✗ Backup +.*COACH_BACKUP_REPOSITORY.*coach unit/);
+    expect(code).toBe(1);
+  });
+
+  it("doesn't mind when none is configured, and says so", async () => {
+    const { code, output } = await server.coach(["status"]);
+    expect(output).toMatch(/- Backup +none/);
+    expect(code).toBe(0);
+  });
+});
+
 describe("coach tools", () => {
   it("lists the tools an MCP client gets from the installed server", async () => {
     const { code, output } = await server.coach(["tools"]);

@@ -1,0 +1,32 @@
+# The system service that starts the coach's VM behind its firewall
+# (docs/home-server.md, "The coach's VM"). `coach vm create` writes it to the
+# deployed folder and says how to install it.
+#
+# Only this starts the VM, so if the firewall doesn't load, the VM stays down.
+# Nothing else depends on it: Incus and its other VMs start whatever happens here.
+
+[Unit]
+Description=The running coach's VM, behind its firewall
+Documentation=https://github.com/mcnewcp/ai-running-coach/blob/main/docs/home-server.md
+Wants=network-online.target
+After=network-online.target docker.service ufw.service incus.service incus-startup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root
+ExecStartPre=/usr/sbin/nft -f /etc/ai-running-coach/vm.nft
+# Docker drops what it doesn't know. Its DOCKER-USER chain is the place to say
+# what else may pass. Without Docker there's no such chain, and these fail harmlessly.
+ExecStartPre=-/bin/sh -c 'iptables -C DOCKER-USER -i coachbr0 -j ACCEPT || iptables -I DOCKER-USER -i coachbr0 -j ACCEPT'
+ExecStartPre=-/bin/sh -c 'iptables -C DOCKER-USER -o coachbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT || iptables -I DOCKER-USER -o coachbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
+# Starting it fails when it's running already, which is just as well.
+ExecStart=/bin/sh -c 'incus start running-coach || incus info running-coach | grep -qi "^Status: running"'
+ExecReload=/usr/sbin/nft -f /etc/ai-running-coach/vm.nft
+# The firewall stays loaded, in case the VM is started by hand.
+ExecStop=-/bin/sh -c 'incus stop running-coach --timeout 60 || incus stop running-coach --force'
+TimeoutStartSec=300
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
