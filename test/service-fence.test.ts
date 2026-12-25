@@ -2,6 +2,7 @@
 // systemd's own part of the fence needs root, so it's only proven on the
 // runner's machine (docs/home-server.md). Here: what systemd is asked for, and
 // that the proof fails when there's no fence.
+import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +10,10 @@ import { type HomeServer, homeServer } from "./home-server";
 
 const UNIT = "ai-running-coach.service";
 const REPO = join(import.meta.dirname, "..");
+
+/** Has the user's own systemd, which needs no root, run `true` in a transient unit. */
+const systemdRun = (...options: string[]) => spawnSync("systemd-run", ["--user", "--quiet", "--collect", ...options, "true"], { encoding: "utf8" });
+const hasSystemd = systemdRun("--wait").status === 0;
 
 /** Installs the unit, for a service that's stopped unless `changes` say otherwise. */
 async function install(server: HomeServer, changes: Record<string, string> = {}): Promise<void> {
@@ -41,6 +46,20 @@ describe("coach run", () => {
       "scripts/import.ts",
       "--dry-run",
       "$HOME",
+    ]);
+  });
+
+  // A unit file takes a list of addresses, but systemd-run's --property only one that's a name.
+  it("gives systemd-run each address that may reach the server as a property of its own", async () => {
+    const server = homeServer({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "192.0.2.7 198.51.100.0/24" });
+    await install(server);
+    await server.coach(["run", "--", "scripts/import.ts"]);
+    expect(server.lastSudo().filter((argument) => argument.startsWith("--property=IPAddress"))).toEqual([
+      "--property=IPAddressDeny=any",
+      "--property=IPAddressAllow=localhost",
+      "--property=IPAddressAllow=192.0.2.1",
+      "--property=IPAddressAllow=192.0.2.7",
+      "--property=IPAddressAllow=198.51.100.0/24",
     ]);
   });
 
@@ -118,6 +137,31 @@ describe("coach fence", () => {
     expect(sudo.slice(-2)).toEqual(["service/probe.ts", "backup"]);
     expect(sudo).toContain('--property=BindPaths="-/mnt/drive/coach"');
     expect(sudo.join("\n")).not.toMatch(/ExecStart|Timeout/);
+  });
+
+  // Only that systemd-run can read every line: without root, the fence itself can't be set up.
+  it.skipIf(!hasSystemd)("asks for both fences in a way the real systemd-run understands", async () => {
+    const server = homeServer({ COACH_HOST: "192.0.2.1", COACH_CLIENTS: "192.0.2.7 198.51.100.0/24 2001:db8::1" });
+    const understood = () => {
+      // The user's systemd would leave a real state folder in the home directory.
+      const properties = server.lastSudo().filter((argument) => /^--property=(?!StateDirectory)/.test(argument));
+      expect(properties).toContain("--property=ProtectHome=tmpfs");
+      const { status, stderr } = systemdRun("--no-block", ...properties);
+      expect(stderr).toBe("");
+      expect(status).toBe(0);
+    };
+    await install(server);
+    await server.coach(["fence"]);
+    understood();
+
+    server.configure({ ...server.backup, COACH_HOST: "192.0.2.1", COACH_CLIENTS: "192.0.2.7" });
+    await server.coach(["unit"]);
+    const name = "ai-running-coach-backup.service";
+    copyFileSync(join(server.app, name), `${server.installedUnit}-backup`);
+    server.systemd(name, { LoadState: "loaded", FragmentPath: `${server.installedUnit}-backup` });
+    await server.coach(["fence"]);
+    expect(server.lastSudo().at(-1)).toBe("backup");
+    understood();
   });
 
   it("proves nothing about the backup without a fence", async () => {
