@@ -78,10 +78,21 @@ function checkStopped(): void {
   );
 }
 
-/** The lines of a unit that make its fence. */
+/** The lines of a unit that make its fence, as properties for systemd-run. */
 function fenceOf(unit: string): string[] {
   const service = unit.split(/^\[Service\]$/m)[1]?.split(/^\[/m)[0] ?? "";
-  return service.split("\n").map((line) => line.trim()).filter((line) => /^\w+=/.test(line) && !NOT_THE_FENCE.test(line));
+  const lines = service.split("\n").map((line) => line.trim()).filter((line) => /^\w+=/.test(line) && !NOT_THE_FENCE.test(line));
+  return lines.flatMap(oneAddressEach);
+}
+
+/**
+ * A line with a list of addresses as a line for each. systemd-run reads a name
+ * like localhost only when it's the whole value, though a unit file may have it
+ * in a list. The lines add up to the same list.
+ */
+function oneAddressEach(line: string): string[] {
+  const [, name, addresses] = /^(IPAddress(?:Allow|Deny))=(.*)$/.exec(line) ?? [];
+  return name === undefined ? [line] : addresses!.split(/\s+/).map((address) => `${name}=${address}`);
 }
 
 /** An argument as a shell takes it. */
