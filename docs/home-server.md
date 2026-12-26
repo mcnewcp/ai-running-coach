@@ -416,3 +416,5 @@ Start with `coach status`, then `journalctl -u ai-running-coach.service`.
 ## Living with the vault's sync
 
 The service doesn't sync anything. Whatever syncs the vault picks up the coach's pages and brings in your edits. If it stops, pages stay on the machine without an error, which is why `coach status` checks it. **Stop the coach's service before you change how the vault syncs**, or make a fresh copy of the vault, and start it again once the coach's folder is back.
+
+[The vault trials](vault-trials.md) record how the sync behaved on the runner's phone and desktop.
