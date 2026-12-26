@@ -19,7 +19,7 @@ This replaces ADR 0002, which was deleted with the Worker code.
 - The coach is unavailable when the machine, its power or its internet is down. The runner accepts this.
 - Only an agent on that machine reaches the Athlete Record. claude.ai connectors and cloud sessions can't. A later web app is served on the runner's private network, not the internet.
 - The vault is shared ground. The server writes only inside its one folder, another project writes another, and neither reads the other's. Syncing to the runner's devices depends on that other project's setup: if it is turned off, pages stay on the machine with no error.
-- The runner's edits arrive by sync at any time, so the version check on document writes stays: a write based on an old version is refused. Obsidian Sync merges changes made on two sides at once and can drop text, so a page the runner fills in is created once and not rewritten.
+- The runner's edits arrive by sync at any time, so the version check on document writes stays: a write based on an old version is refused. Obsidian Sync merges changes made on two sides at once and can drop text, so a page the runner fills in is created once and not rewritten. ([The vault trials](../vault-trials.md) saw it keep both sides, but only in two small cases.)
 - Nothing else backs up the vault folder or the database, so this project backs up both, to an external drive beside the machine. The record and its backup sit in one room, which the runner accepts.
 - The agent's login in the VM has to be renewed about once a month.
 - ADR 0001 still holds: the Athlete Record stays out of the repo. But copying this project now takes an always-on machine, not a free cloud account.
