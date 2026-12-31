@@ -3,10 +3,12 @@
 // they appear.
 import type { ScenarioRun } from "../run";
 import { brief } from "./brief";
+import { changes } from "./changes";
 import { conversation } from "./conversation";
 import { expectations } from "./expectations";
 import { heading } from "./heading";
 import { summary } from "./summary";
+import { toolCalls } from "./tool-calls";
 
 /** What comes first, about the whole run. */
 const OPENING: ((runs: ScenarioRun[]) => string)[] = [
@@ -18,6 +20,8 @@ const PER_SCENARIO: ((run: ScenarioRun) => string)[] = [
   heading,
   brief,
   conversation,
+  toolCalls,
+  changes,
   expectations,
 ];
 

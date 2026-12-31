@@ -8,7 +8,11 @@ import { temporaryFolder } from "./temporary-folder";
 
 /** What the runner says, and all the coach does until it's the runner's turn again. */
 export type Turn = { runner: string; coach: CoachStep[] };
-type CoachStep = { says: string } | { calls: string; with?: Record<string, unknown> };
+type CoachStep =
+  | { says: string }
+  | { calls: string; with?: Record<string, unknown> }
+  /** One of the session's own tools, like `ToolSearch`. It's only said to have been used. */
+  | { uses: string; with?: Record<string, unknown> };
 
 /**
  * The programs that replay `recording`. Each fails if the other says anything

@@ -23,6 +23,11 @@ for (const [index, step] of turn.coach.entries()) {
     continue;
   }
   const id = `toolu_${process.env.ACCEPTANCE_TURN}_${index}`;
+  if ("uses" in step) {
+    assistant({ type: "tool_use", id, name: step.uses, input: step.with ?? {} });
+    print({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Done." }] } });
+    continue;
+  }
   assistant({ type: "tool_use", id, name: `mcp__ai-running-coach__${step.calls}`, input: step.with ?? {} });
   const { content, isError = false } = await client.callTool({ name: step.calls, arguments: step.with ?? {} });
   const result = { type: "tool_result", tool_use_id: id, content, is_error: isError };
