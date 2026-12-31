@@ -22,15 +22,16 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 ## Steps
 
-1. Read the spec and tickets to understand the task graph.
+1. Read the spec and tickets to understand the task graph. If the spec has no Acceptance Scenarios and doesn't say that it needs none, or the owner hasn't approved them (it isn't labelled `ready-for-agent`), ask the owner before any code is written.
 
 2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
 
-3. Create the integration branch. Don't open a PR yet: the branch goes through the reviews first, and the PR is made in step 11.
+3. Create the integration branch. Don't open a PR yet: the branch goes through the reviews first, and the PR is made in step 11, as a draft.
 
 4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
    - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
    - calls the Skill tool with `tdd` to build the ticket;
+   - writes the file of each Acceptance Scenario the ticket names, expecting all that the spec says and no less. If the code can't meet a scenario, it reports that and leaves the scenario as it is;
    - merges the integration branch tip into its own branch before reporting done
 
 5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**.
@@ -45,8 +46,18 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 10. If a ticket leaves steps that only the human can perform (privileged commands, logins, checks on their own devices), have a subagent call the Skill tool with `wizard` and turn them into a script the human runs. Don't hand over a list of steps to follow. Keep the script, and anything else that describes the human's machine, out of the repo.
 
-11. Only now open the PR. A subagent calls the Skill tool with `pr` to write its body, which says in a few lines which reviews ran, what was fixed, and what was left and why. Don't post the reviews' reports on the PR or the tickets: they were for you, and the human shouldn't have to read them. Watch the PR's checks, and have a subagent fix any that fail.
+11. Only now open the PR, as a draft (`gh pr create --draft`). It stays one until step 12 says otherwise. A subagent calls the Skill tool with `pr` to write its body, which says in a few lines which reviews ran, what was fixed, and what was left and why. Don't post the reviews' reports on the PR or the tickets: they were for you, and the human shouldn't have to read them. Watch the PR's checks, and have a subagent fix any that fail.
 
-12. Resolve each ticket the way the issue tracker closes work. A ticket that still needs the human stays open, with a short checklist of what is left for them.
+12. Once the checks are green, verify the PR's head commit. If the spec says that it needs no scenarios, skip this and mark the PR ready (`gh pr ready`). Otherwise:
+   - Make a clean worktree at that commit, and start a fresh **verifier subagent** there that calls the Skill tool with `verify`. Give it the worktree, the commit and the spec's issue number for its scenarios, and **nothing about how the work was done**.
+   - Have another subagent post the Walkthrough on the PR, passed or not, as the `verify` skill says.
+   - **Every scenario passed**: mark the PR ready.
+   - **A scenario failed, is unclear, has no file, or its file expects less than the spec**: the PR stays a draft. Hand the Walkthrough to a fresh **implementer subagent**, which fixes the work and never loosens a scenario. Merge and review its work as in steps 5 and 8, push, wait for the checks, and verify the new head with a new verifier. It plays all the spec's scenarios again, because the earlier runs only speak for the earlier commit.
+   - **The same scenario didn't pass a second time**: stop, even if the reason is another one. Leave the PR a draft and report the failure itself to the owner: the scenario, what was expected and what was found both times, and a link to the Walkthrough. Don't try a third time unless they ask for it.
+   - **A scenario couldn't be played** for a reason outside the work, such as no login: that isn't an attempt. The PR stays a draft until the reason is gone, with the owner's help if it takes that, and the commit is verified again.
 
-13. Clean up all subagent worktrees.
+   A commit pushed after this hasn't been verified: put the PR back to draft (`gh pr ready --undo`) and verify it.
+
+13. Resolve each ticket the way the issue tracker closes work. A ticket that still needs the human stays open, with a short checklist of what is left for them. So does one that names a scenario that didn't pass.
+
+14. Clean up all subagent worktrees, the verifiers' too.

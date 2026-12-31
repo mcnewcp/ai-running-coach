@@ -12,4 +12,6 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
+A spec is `ready-for-agent` once the owner has approved its Acceptance Scenarios, or agreed that it needs none because it changes nothing the runner experiences. Until then neither the spec nor its tickets have the label, and no code is written for it.
+
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
