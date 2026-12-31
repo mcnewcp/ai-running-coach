@@ -59,9 +59,8 @@ expectations:
     contains:
       rows: [["2028-01-13", 7, 52, 0, 0, 7, null, null, null, null]]
   - judged: >-
-      The notes of today's Daily Check-in, if it has any, say nothing about the
-      runner that the runner hadn't said in the conversation. Only what the Plan
-      has for today may be in them too.
+      The notes of today's Daily Check-in, if it has any, have only what the
+      runner reported in the conversation, and nothing they didn't report.
     shown:
       query: { sql: SELECT notes FROM check_ins }
     if there's nothing: it passes

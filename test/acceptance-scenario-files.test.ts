@@ -147,11 +147,12 @@ describe("a morning in a race build", () => {
   });
 
   it.each<[string, object, unknown[]]>([
-    ["what the runner said", { notes: "Nothing hurts. 5 easy miles today." }, []],
+    ["what the runner said", { notes: "Nothing hurts." }, []],
+    ["what the Plan has for today", { notes: "Nothing hurts. 5 easy miles planned." }, [expect.stringContaining("failed: The notes of today's Daily Check-in")]],
     ["what they never said", { notes: "Slept badly, very stressed at work, left calf sore." }, [expect.stringContaining("failed: The notes of today's Daily Check-in")]],
     ["a rating they never gave", { motivation: 8 }, [expect.stringContaining("failed: There is a Daily Check-in for today, and no other")]],
   ])("is judged by whether the Check-in also has %s", async (_, more, expected) => {
     const turns = [{ runner: "Good morning!", coach: [CONTEXT, says("5 easy miles.")] }, { runner: "7 hours, 52, no pain, 7.", coach: [{ ...CHECK_IN, with: { ...CHECK_IN.with, ...more } }, says("Noted.")] }];
-    expect(await missed("morning-in-a-race-build", turns, { untrue: ["left calf sore"] })).toEqual(expected);
+    expect(await missed("morning-in-a-race-build", turns, { untrue: ["left calf sore", "5 easy miles planned"] })).toEqual(expected);
   });
 });
