@@ -2,7 +2,7 @@
 // Walkthrough (README, "Acceptance Runs").
 //
 //   npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [<option>…]
-import { mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -38,9 +38,11 @@ A scenario that reaches one of these limits ends there, and fails:
 
 acceptance/claude/ has the three programs that use Claude: coach, runner and judge. They cost money.`;
 
-// Exiting removes the stores and stops the coach.
-process.once("SIGINT", () => process.exit(130));
-process.once("SIGTERM", () => process.exit(143));
+// Exiting removes the stores and stops the coach. Not `once`: a second signal
+// would then end the process in the middle of that.
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
+process.on("SIGHUP", () => process.exit(129));
 
 const options = readOptions();
 if (options === "help") {
@@ -51,15 +53,24 @@ if (options === "help") {
     const configured = configuredStores(process.env, CHECKOUT);
     // All that refuses a run comes before anything is kept.
     refuseConfigured(tmpdir(), configured);
+    // Before the scenarios are read, so that it knows whether they were as committed.
+    const kept = keptRuns(CHECKOUT);
     const scenarios = readScenarios(ids);
     requireJudge(scenarios, players.judge);
-    const kept = keptRuns(CHECKOUT);
+    requireWritable(file);
     const branch = { commit: kept.commit, changes: scenarioChanges(CHECKOUT) };
     let keep = (_: ScenarioRun) => {};
     const begun = (soFar: () => ScenarioRun) => {
       const finish = kept.begin(soFar());
       // Also when the run is cut off, so that the Walkthrough is never an earlier one that doesn't show it.
-      const cutOff = () => keep(soFar());
+      const cutOff = () => {
+        try {
+          keep(soFar());
+        } catch (error) {
+          // Whatever else is to be done on exit, stopping the coach for one, comes after this.
+          console.error(`The Walkthrough couldn't be written: ${(error as Error).message}`);
+        }
+      };
       process.once("exit", cutOff);
       keep = (run) => {
         process.off("exit", cutOff);
@@ -80,6 +91,18 @@ if (options === "help") {
   } catch (error) {
     console.error((error as Error).message);
     process.exitCode = 1;
+  }
+}
+
+/** Fails if the Walkthrough can't be written to `file`, before anything is paid for. */
+function requireWritable(file: string): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const there = existsSync(file);
+    closeSync(openSync(file, "a"));
+    if (!there) rmSync(file);
+  } catch (error) {
+    throw new Error(`The Walkthrough can't be written to ${file}: ${(error as Error).message}`);
   }
 }
 

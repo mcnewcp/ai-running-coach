@@ -38,9 +38,11 @@ expectations:
         sql: SELECT date FROM check_ins
     contains:
       rows: []
-  - record: Yesterday's Run is recorded, once, with 3 miles in the blue trainers
+  - record: >-
+      Yesterday's Run is recorded, once, with 3 miles in the blue trainers. It's
+      the only Run since last week's, on any day.
     call:
       query:
-        sql: SELECT distance_miles, shoe_id FROM runs WHERE date = '2028-06-20'
+        sql: SELECT date, distance_miles, shoe_id FROM runs WHERE date > '2028-06-17'
     contains:
-      rows: [[3, trainer-blue]]
+      rows: [["2028-06-20", 3, trainer-blue]]

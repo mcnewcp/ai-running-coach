@@ -41,11 +41,11 @@ const { ACCEPTANCE_MODEL: model, ACCEPTANCE_DOLLARS_LEFT: left } = process.env;
 const { brief, conversation } = JSON.parse(readFileSync(0, "utf8")) as { brief: Brief; conversation: Spoken[] };
 const answer = (line: object) => console.log(JSON.stringify(line));
 try {
-  const { text, dollars } = await ask({ system: SYSTEM, prompt: promptFor(brief, conversation), model, dollars: left });
-  if (text === null) answer({ outOf: "dollars", dollars });
-  else if (/(^|\n)\s*DONE\.?\s*$/.test(text)) answer({ done: true, dollars });
-  else answer({ says: text.trim(), dollars });
+  const { text, ...took } = await ask({ system: SYSTEM, prompt: promptFor(brief, conversation), model, dollars: left });
+  if (text === null) answer({ outOf: "dollars", ...took });
+  else if (/(^|\n)\s*DONE\.?\s*$/.test(text)) answer({ done: true, ...took });
+  else answer({ says: text.trim(), ...took });
 } catch (error) {
   if (!(error instanceof Stopped)) throw error;
-  answer({ error: error.message });
+  answer({ error: error.message, ...error.took });
 }

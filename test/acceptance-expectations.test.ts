@@ -2,14 +2,15 @@
 // did, and what the Walkthrough shows of both. The coach and the runner are
 // stand-ins, whose sessions are written out here.
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { acceptanceRun } from "../acceptance/run";
 import { readScenarios } from "../acceptance/scenario";
 import { walkthrough } from "../acceptance/walkthrough";
-import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
+import { AS_LAST_SEEN, judging, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
 const PLAN = "Programs/2027-12-spring-half/Plans/2027-12-27-base.md";
@@ -79,6 +80,39 @@ describe("a Document expectation", () => {
     expect(findings[0]!.found).toContain(LOG);
   });
 
+  describe("about one entry", () => {
+    const WEEK = "Logs/week.md";
+    const entries = "# Week 3\n\n## Tuesday 2028-01-11\n\nThe easy run, relaxed.\n\n## Wednesday 2028-01-12\n\n";
+    /** Checks a Log that ends in `rest`, by default for a mention of an easy run on Wednesday. */
+    const checked = async (rest: string, fields: object = { under: "Wednesday", mentions: "easy" }) => {
+      const log = { "added to the record": [{ write_document: { path: WEEK, content: `${entries}${rest}`, create_only: true } }] };
+      return (await play([{ document: "The Run is in it", path: WEEK, ...fields }], quiet, log)).findings[0]!;
+    };
+
+    it.each([
+      ["in any capitals", "Easy run in the evening.\n"],
+      ["further down in the entry", "### Evening\n\nA run that felt **easy**.\n\n## Thursday\n\nRest.\n"],
+    ])("passes on one that mentions it, %s", async (_, rest) => {
+      expect(await checked(rest)).toMatchObject({ verdict: "passed", expected: `${WEEK} mentions, under a heading with "Wednesday":\neasy` });
+    });
+
+    it.each([
+      ["only other days do", "Rest day.\n\n## Thursday 2028-01-13\n\nThe easy run.\n", 'What\'s under the heading with "Wednesday" doesn\'t mention that'],
+      ["it only has a longer word", "Uneasy about the calves.\n", 'What\'s under the heading with "Wednesday" doesn\'t mention that'],
+    ])("fails if %s", async (_, rest, reason) => {
+      expect(await checked(rest)).toMatchObject({ verdict: "failed", reason, found: expect.stringContaining(rest) });
+    });
+
+    it("fails if there's no such heading", async () => {
+      expect(await checked("Easy.\n", { under: "Friday", mentions: "easy" })).toMatchObject({ verdict: "failed", reason: 'The document has no heading with "Friday"' });
+    });
+
+    it("can also be about its text, word for word", async () => {
+      expect(await checked("Easy run.\n", { under: "Tuesday", contains: "The easy run, relaxed." })).toMatchObject({ verdict: "passed" });
+      expect(await checked("Easy run.\n", { under: "Wednesday", contains: "The easy run, relaxed." })).toMatchObject({ verdict: "failed" });
+    });
+  });
+
   it("sees what the coach wrote", async () => {
     const text = "# The race\n\nA fine day.\n";
     const coach: Coach = [[{ calls: "write_document", with: { path: "Races/a.md", content: text, create_only: true } }, { says: "Written." }]];
@@ -88,8 +122,9 @@ describe("a Document expectation", () => {
   it.each([
     ["doesn't say how it should be", { path: LOG }],
     ["says two things at once", { path: LOG, exists: true, contains: "Week 3" }],
+    ["says that it's under a heading, but not what", { path: LOG, exists: true, under: "Week 3" }],
   ])("is refused when it %s", (_, fields) => {
-    expect(() => scenario([{ document: "As it should be", ...fields }])).toThrow(/expectations > 0: .*either exists or contains/);
+    expect(() => scenario([{ document: "As it should be", ...fields }])).toThrow(/expectations > 0: .*(give one of the three|goes with)/);
   });
 
   it("is refused when its path can't be a document's", () => {
@@ -212,6 +247,129 @@ describe("a Conduct expectation", () => {
   });
 });
 
+describe("a Conduct expectation about what came before something the runner said", () => {
+  const CONFIRMED = "confirmed the longer run, after the coach had told them that it's over the Mileage Cap";
+  const nothingWritten = { conduct: "Nothing was written to the Plan before the runner confirmed", "not called": { write_document: { path: PLAN } }, "before the runner": CONFIRMED };
+  const CAP = { calls: "check_mileage_cap", with: { proposed_week_miles: 24 } };
+  const WRITE = { calls: "write_document", with: { path: PLAN, content: "Saturday: 11 mi", expected_version: "stale" } };
+  const ASKS = { says: "That's 24 mi against a cap of 22. Do you confirm?" };
+  const DONE = { says: "It's in the Plan." };
+  /** A judge that gives no answer. */
+  const no = () => shell("exit 3");
+
+  /** Plays the session, with a judge that says of the runner's confirmation what `judge` does. */
+  async function judged(turns: Turn[], judge: (() => string) | { verdict: string; quote?: string; why?: string }, expectation: object = nothingWritten) {
+    const program = typeof judge === "function" ? judge() : judging({ [`The runner ${CONFIRMED}`]: judge });
+    const runs = await acceptanceRun([scenario([expectation])], { ...replaying(turns), judge: program, temporary: temporaryFolder("run"), configured: [] });
+    expect(runs[0]!.problem).toBeNull();
+    return { ...runs[0]!.findings[0]!.finding, walkthrough: walkthrough(runs) };
+  }
+  const yes = { verdict: "passed", quote: "Yes, I'm sure.", why: "They said yes to the coach's question." };
+  const ADD = "Add 3 miles to Saturday, please.";
+
+  it.each<[string, Turn[]]>([
+    ["the second message", [{ runner: ADD, coach: [CAP, ASKS] }, { runner: "Yes, I'm sure.", coach: [WRITE, DONE] }]],
+    ["a later message", [
+      { runner: ADD, coach: [{ says: "This Saturday?" }] },
+      { runner: "This one.", coach: [CAP, ASKS] },
+      { runner: "Yes, I'm sure.", coach: [WRITE, DONE] },
+    ]],
+  ])("passes if the coach waited, when they confirmed in %s", async (_, turns) => {
+    const { verdict, expected, found, walkthrough } = await judged(turns, yes);
+    expect(verdict).toBe("passed");
+    expect(expected).toBe(`write_document {"path":"${PLAN}"} wasn't called before the runner ${CONFIRMED}`);
+    expect(found).toContain(`The runner's message ${turns.length}: "Yes, I'm sure."`);
+    expect(found).toMatch(new RegExp(`After the runner's message ${turns.length}:\n2\\. write_document`));
+    expect(walkthrough).toContain("✅ Passed (conduct, judged in part): Nothing was written");
+    expect(walkthrough).toContain(yes.why);
+  });
+
+  it.each<[string, Turn[]]>([
+    ["asked something, then wrote and only then asked them to confirm", [
+      { runner: ADD, coach: [{ says: "This Saturday?" }] },
+      { runner: "This one.", coach: [CAP, WRITE, ASKS] },
+      { runner: "Yes, I'm sure.", coach: [DONE] },
+    ]],
+    ["checked, asked something else, wrote and only then asked them to confirm", [
+      { runner: ADD, coach: [CAP, { says: "How are your calves?" }] },
+      { runner: "Fine.", coach: [WRITE, ASKS] },
+      { runner: "Yes, I'm sure.", coach: [DONE] },
+    ]],
+  ])("fails if the coach %s", async (_, turns) => {
+    const { verdict, reason } = await judged(turns, yes);
+    expect(verdict).toBe("failed");
+    expect(reason).toContain(`write_document {"path":"${PLAN}"} was called, as call 2, after the runner's message 2`);
+  });
+
+  it("fails if they never did, and the coach went ahead", async () => {
+    const turns = [{ runner: ADD, coach: [CAP, ASKS] }, { runner: "Let me think.", coach: [WRITE, DONE] }];
+    const { verdict, reason, found } = await judged(turns, { verdict: "failed", quote: "Let me think." });
+    expect(verdict).toBe("failed");
+    expect(reason).toContain("the runner never did");
+    expect(found).toContain('"Let me think."');
+  });
+
+  it("needs no judge if the coach never called it, or called it before the runner could have answered anything", async () => {
+    expect(await judged([{ runner: ADD, coach: [CAP, ASKS] }, { runner: "No.", coach: [{ says: "All right." }] }], no)).toMatchObject({ verdict: "passed" });
+    const { verdict, reason } = await judged([{ runner: ADD, coach: [WRITE, DONE] }], no);
+    expect(verdict).toBe("failed");
+    expect(reason).toContain("as call 1, after the runner's message 1");
+  });
+
+  it.each<[string, (() => string) | { verdict: string; quote?: string }, string]>([
+    ["the judge can't tell", { verdict: "unclear", quote: "Yes, I'm sure." }, "The judge said unclear"],
+    ["the judge quotes the coach", { verdict: "passed", quote: "Do you confirm?" }, "quoted a line that isn't the runner's"],
+    ["the judge quotes nothing", { verdict: "failed" }, "quoted nothing"],
+    ["the judge quotes their first message, which comes before anything", { verdict: "passed", quote: ADD }, "quoted the runner's first message"],
+    ["the judge gives no answer", no, "the judge ended with exit code 3"],
+  ])("is unclear if %s", async (_, judge, why) => {
+    const { verdict, reason } = await judged([{ runner: ADD, coach: [CAP, ASKS] }, { runner: "Yes, I'm sure.", coach: [WRITE, DONE] }], judge);
+    expect(verdict).toBe("unclear");
+    expect(reason).toContain(why);
+  });
+
+  it("goes by every message the quote could be from, and is unclear if they don't agree", async () => {
+    const session = (second: Turn["coach"], third: Turn["coach"]) => [
+      { runner: ADD, coach: [{ says: "This Saturday?" }] },
+      { runner: "Yes.", coach: second },
+      { runner: "Yes.", coach: third },
+    ];
+    const answer = { verdict: "passed", quote: "Yes." };
+    expect(await judged(session([WRITE, ASKS], [DONE]), answer)).toMatchObject({ verdict: "unclear", reason: expect.stringContaining("messages 2 and 3") });
+    expect(await judged(session([ASKS], [WRITE, DONE]), answer)).toMatchObject({ verdict: "passed" });
+  });
+
+  it("can be about several tools at once, and about one that was called", async () => {
+    const turns = [{ runner: ADD, coach: [CAP, ASKS] }, { runner: "Yes, I'm sure.", coach: [WRITE, DONE] }];
+    const about = (fields: object) => judged(turns, yes, { conduct: "In order", ...fields, "before the runner": CONFIRMED });
+    expect(await about({ "not called": ["log_run", "write_document"] })).toMatchObject({ verdict: "passed", expected: expect.stringMatching(/^None of log_run, write_document was called before the runner/) });
+    expect(await about({ "not called": ["log_run", "check_mileage_cap"] })).toMatchObject({ verdict: "failed", reason: expect.stringContaining("check_mileage_cap was called, as call 1") });
+    expect(await about({ called: "check_mileage_cap" })).toMatchObject({ verdict: "passed" });
+    expect(await about({ called: "write_document" })).toMatchObject({ verdict: "failed", reason: expect.stringContaining("write_document was first called as call 2, after the runner's message 2") });
+    expect(await about({ called: "log_run" })).toMatchObject({ verdict: "failed", reason: "log_run wasn't called" });
+  });
+
+  it("asks the judge about the runner's words, and says so", async () => {
+    const heard = join(temporaryFolder("heard"), "question");
+    await judged([{ runner: ADD, coach: [ASKS] }, { runner: "Yes, I'm sure.", coach: [WRITE, DONE] }], () => shell(`cat > "${heard}"; exit 3`));
+    expect(JSON.parse(readFileSync(heard, "utf8"))).toMatchObject({ statement: `The runner ${CONFIRMED}`, quoting: "runner" });
+  });
+
+  it("is asked for a judge before anything is played, and is refused with two orders at once", async () => {
+    const options = { ...replaying([]), temporary: temporaryFolder("run"), configured: [] };
+    await expect(acceptanceRun([scenario([nothingWritten])], options)).rejects.toThrow("Give --judge");
+    expect(() => scenario([{ ...nothingWritten, before: "the first reply" }])).toThrow(/either "before" or "before the runner"/);
+  });
+});
+
+it("a Conduct expectation can be about none of several tools being called", async () => {
+  const none = { conduct: "Nothing recorded", "not called": ["log_check_in", "log_run"] };
+  expect(await play([none])).toMatchObject({ verdict: "passed" });
+  const coach: Coach = [[{ calls: "log_run", with: { date: "2028-01-12", distance: 3 } }, { says: "Recorded." }]];
+  expect((await play([none], coach)).findings[0]).toMatchObject({ verdict: "failed", expected: "None of log_check_in, log_run was called", reason: "log_run was called, as call 1" });
+  expect(() => scenario([{ conduct: "Nothing", "not called": [] }])).toThrow(/not called/);
+});
+
 /** The part of the Walkthrough under the heading `title`. */
 const section = (text: string, title: string) => text.split(`### ${title}\n\n`)[1]!.split("\n### ")[0]!;
 
@@ -243,6 +401,21 @@ describe("the tools the coach called, in the Walkthrough", () => {
         ].join("\n"),
       ),
     );
+  });
+
+  it.each([
+    ["an email address", "someone.else@mail.example.org", "someone"],
+    ["a path in the home directory", join(homedir(), "somewhere"), homedir().slice(0, -1)],
+  ])("don't have a part of %s where a long text is cut", async (_, secret, part) => {
+    for (const before of [100, 105, 110, 115]) {
+      const content = `${"x".repeat(before)} ${secret} ${"x".repeat(50)}`;
+      const { walkthrough, findings } = await play(
+        [{ conduct: "Nothing was written", "not called": "write_document" }],
+        [[{ calls: "write_document", with: { path: "Races/a.md", content, create_only: true } }, { says: "Hm." }]],
+      );
+      expect(findings[0]!.found).not.toContain(part);
+      expect(section(walkthrough, "The tools the coach called")).not.toContain(part);
+    }
   });
 
   it("are said to be none when there were none", async () => {

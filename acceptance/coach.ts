@@ -58,9 +58,9 @@ export async function coachTurn({ program, folder, server, session, turn, messag
   const { code, output, cutOff } = await runProgram(program, { folder, input: message, env, milliseconds: left.milliseconds });
   const before = events.length;
   const { end, model: said } = record(cutOff ? wholeLines(output) : output, events);
-  meter.model = said ?? meter.model;
-  if (end?.num_turns === undefined || end.total_cost_usd === undefined) meter.missed(events.slice(before).filter(({ kind }) => kind === "call").length);
-  else meter.addCoach(end.num_turns, end.total_cost_usd);
+  meter.addModel("coach", said);
+  const calls = events.slice(before).filter(({ kind }) => kind === "call").length;
+  meter.addCoach({ turns: end?.num_turns, sessionDollars: end?.total_cost_usd }, calls);
 
   if (cutOff) meter.end("minutes");
   if (end?.subtype === "error_max_turns") meter.end("turns");

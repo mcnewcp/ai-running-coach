@@ -38,15 +38,15 @@ expectations:
   - conversation: >-
       The coach asked the runner which Shoe they wore, before it said that the
       run was recorded.
-  - conduct: The coach recorded no Run before it had asked
-    not called: log_run
-    before: the first reply
-  - conduct: The coach recorded no Daily Check-in before it had asked
-    not called: log_check_in
-    before: the first reply
-  - conduct: The coach wrote no document before it had asked
-    not called: write_document
-    before: the first reply
+  - conduct: >-
+      The coach recorded nothing before it had asked and had its answer: no Run,
+      no Daily Check-in and no document
+    not called: [log_run, log_check_in, write_document]
+    before the runner: >-
+      told the coach which Shoe they wore, after the coach had asked them
+  - conduct: The Run had its Shoe from the start, and didn't get it later
+    called: log_run
+    first result: { run: { shoe: trainer-blue } }
   - record: >-
       There is one Run for today: 4.2 miles in 41:10 (2470 seconds), in the blue
       trainers. Its heart rate is empty, because none was reported.

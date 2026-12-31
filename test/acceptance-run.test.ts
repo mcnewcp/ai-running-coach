@@ -194,8 +194,8 @@ describe("the Walkthrough", () => {
     const inOrder = [
       "# Walkthrough",
       "| Scenario | Verdict | Cost | Turns | Duration |",
-      "| A Run reported with its Shoe | ✅ Passed | $0.13 | 4 | ",
-      "| The same, gone wrong | ❌ Failed | $0.13 | 4 | ",
+      "| A Run reported with its Shoe | ✅ Passed ⚠️ stand-ins for the coach and the runner | $0.13 | 4 | ",
+      "| The same, gone wrong | ❌ Failed ⚠️ stand-ins for the coach and the runner | $0.13 | 4 | ",
       "## A Run reported with its Shoe",
       "Wednesday 2028-01-12, 18:30 (America/Chicago)",
       "They ran 4.2 miles in 41:10 this evening.",
@@ -216,10 +216,20 @@ describe("the Walkthrough", () => {
     }
   });
 
+  it("says who played each run and within what limits, and marks one that wasn't played as a verified one is", async () => {
+    const { walkthrough: text } = await run(undefined, { limits: { turns: 60, minutes: 15, dollars: 100 } });
+    expect(text).toContain("| ✅ Passed ⚠️ stand-ins for the coach and the runner, other limits |");
+    expect(text).toContain("**⚠️ Not played as it is to verify a commit: stand-ins for the coach and the runner, other limits.");
+    expect(text).toContain("- **The coach** was a program from outside the repo, on stand-in-coach.\n- **The runner** was a program from outside the repo.\n");
+    expect(text).toContain("It may take 60 turns, 15 minutes and $100.00. The usual is 60 turns, 15 minutes and $3.00.");
+    // No judge was needed.
+    expect(text).not.toContain("**The judge**");
+  });
+
   it("says what each run cost and how long it took", async () => {
     const [played] = await acceptanceRun([changed({ name: "Pace | effort" })], { ...replaying(recording), temporary: temporaryFolder("run"), configured: [] });
-    const row = (usage: ScenarioRun["usage"]) => walkthrough([{ ...played!, usage }]);
-    expect(row({ cost: 0.4249, turns: 12, seconds: 64.6 })).toContain("| Pace \\| effort | ✅ Passed | $0.42 | 12 | 1m 05s |");
+    const row = (usage: Omit<ScenarioRun["usage"], "models">) => walkthrough([{ ...played!, usage: { ...usage, models: {} } }]);
+    expect(row({ cost: 0.4249, turns: 12, seconds: 64.6 })).toContain("| Pace \\| effort | ✅ Passed ⚠️ stand-ins for the coach and the runner | $0.42 | 12 | 1m 05s |");
     expect(row({ cost: 0.004, turns: 1, seconds: 8.2 })).toContain("| under $0.01 | 1 | 8s |");
     expect(row({ cost: 0, turns: 1, seconds: 0.2 })).toContain("| $0.00 | 1 | under 1s |");
     expect(row({ cost: 1, turns: 1, seconds: 3599.7 })).toContain("| $1.00 | 1 | 60m 00s |");

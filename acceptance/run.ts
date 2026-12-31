@@ -6,6 +6,7 @@ import type { Evidence, Expectation, Finding, Verdict } from "./expectations";
 import { judgementOf } from "./judge";
 import { LimitReached, type Limits, LIMITS, Meter, type Usage } from "./limits";
 import type { Scenario } from "./scenario";
+import { played, type Setup } from "./setup";
 import { holdSession, type Players, type SessionEvent } from "./session";
 import { type Changes, changesBetween, type Snapshot, takeSnapshot } from "./snapshot";
 import { connectTo } from "./throwaway";
@@ -14,6 +15,7 @@ export type { Usage } from "./limits";
 
 export type ScenarioRun = {
   scenario: Scenario;
+  setup: Setup;
   session: SessionEvent[];
   /** What kept the scenario from being played to its end, or null. A limit it reached, for one. */
   problem: string | null;
@@ -57,14 +59,22 @@ export async function acceptanceRun(scenarios: Scenario[], options: RunOptions):
 
 async function runScenario(scenario: Scenario, { temporary, configured, judge, judgeModel, limits = LIMITS, begun, ...players }: RunOptions): Promise<ScenarioRun> {
   const meter = new Meter(limits);
+  const setup: Setup = {
+    players: {
+      coach: played("coach", players.coach, players.coachModel),
+      runner: played("runner", players.runner, players.runnerModel),
+      ...(judge && scenario.expectations.some(({ judged }) => judged) && { judge: played("judge", judge, judgeModel) }),
+    },
+    limits,
+  };
   const session: SessionEvent[] = [];
   const findings: ScenarioRun["findings"] = [];
   let changes: Changes | null = null;
   const outcome = (problem: string | null): ScenarioRun => {
-    return { scenario, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage: meter.usage };
+    return { scenario, setup, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage: meter.usage };
   };
   begun?.(() => {
-    const run = outcome("The run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here.");
+    const run = outcome("The Acceptance Run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here.");
     return { ...run, usage: { ...run.usage, atLeast: true } };
   });
 
@@ -97,7 +107,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, j
         judge: async (question) => {
           try {
             meter.check();
-            return await judgementOf({ program: judge!, folder, model: judgeModel }, question, meter);
+            return await judgementOf({ player: "judge", program: judge!, folder, model: judgeModel }, question, meter);
           } catch (error) {
             if (!(error instanceof LimitReached)) throw error;
             problem ??= error.message;

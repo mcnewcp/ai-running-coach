@@ -16,15 +16,16 @@ export type Question = {
   dollars?: string;
 };
 
-/** What it said, or null if it ran out of money, and what it cost. */
-export type Answer = { text: string | null; dollars: number };
+/** What it said, or null if it ran out of money. What it cost and the model it was are as Claude Code said, if it did. */
+export type Answer = { text: string | null; dollars?: number; model?: string };
 
+const init = z.object({ type: z.literal("system"), subtype: z.literal("init"), model: z.string() });
 const result = z.object({
   type: z.literal("result"),
   subtype: z.string(),
   is_error: z.boolean(),
   result: z.string().optional(),
-  total_cost_usd: z.number(),
+  total_cost_usd: z.number().nullish(),
 });
 
 /** Asks a model, from the empty folder this program works in. */
@@ -41,11 +42,16 @@ export async function ask({ system, prompt, model = MODEL, dollars }: Question):
     ...(dollars ? ["--max-budget-usd", dollars] : []),
   ];
   let end: z.infer<typeof result> | undefined;
+  let said: string | undefined;
   await claude({ args, folder, input: prompt, has, env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" } }, (line) => {
-    end = result.safeParse(JSON.parse(line)).data ?? end;
+    const printed: unknown = JSON.parse(line);
+    end = result.safeParse(printed).data ?? end;
+    said = init.safeParse(printed).data?.model ?? said;
   });
   if (!end) throw new Stopped("Claude Code ended without an answer");
-  if (end.subtype === "error_max_budget_usd") return { text: null, dollars: end.total_cost_usd };
-  if (end.is_error || end.result === undefined) throw new Stopped(`Claude Code ended with an error (${end.subtype}): ${end.result ?? ""}`);
-  return { text: end.result, dollars: end.total_cost_usd };
+  const { subtype, is_error, result: text } = end;
+  const cost = end.total_cost_usd ?? undefined;
+  if (subtype === "error_max_budget_usd") return { text: null, dollars: cost, model: said };
+  if (is_error || text === undefined) throw new Stopped(`Claude Code ended with an error (${subtype}): ${text ?? ""}`, { dollars: cost, model: said });
+  return { text, dollars: cost, model: said };
 }

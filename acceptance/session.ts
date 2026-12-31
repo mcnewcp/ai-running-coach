@@ -35,7 +35,7 @@ export type Players = { coach: string; runner: string; coachModel?: string; runn
 export async function holdSession(brief: Brief, players: Players, server: ThrowawayServer, meter: Meter, events: SessionEvent[]): Promise<void> {
   const session = randomUUID();
   const coach = { program: players.coach, folder: server.folder("coach"), server: server.url, session, model: players.coachModel };
-  const runner = { program: players.runner, folder: server.folder("runner"), model: players.runnerModel };
+  const runner = { player: "runner" as const, program: players.runner, folder: server.folder("runner"), model: players.runnerModel };
   for (let turn = 1; ; turn++) {
     meter.check();
     const message = await naming("runner", runnerSays(runner, brief, conversationOf(events), meter));

@@ -1,0 +1,122 @@
+// The repo's own scenarios, against sessions that they have to tell apart: a
+// coach that does right by the scenario passes, and one that goes wrong in a
+// way that's easy to miss fails, on the expectation that's about it. The
+// judge is a stand-in, so what's tested is what code decides.
+import { describe, expect, it } from "vitest";
+import { acceptanceRun } from "../acceptance/run";
+import { readScenarios } from "../acceptance/scenario";
+import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
+import { temporaryFolder } from "./temporary-folder";
+
+/** A judge that finds every statement true, by the last thing the coach said, or by `answer` if it's about the runner. */
+const agreeing = (answer: string) => {
+  const script = `
+    const { quoting, conversation } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const quote = quoting === "runner" ? process.argv[1] : conversation.findLast(({ speaker }) => speaker === "coach").text;
+    console.log(JSON.stringify({ verdict: "passed", quote }));`;
+  return shell(`exec "${process.execPath}" -e '${script}' "${answer}"`);
+};
+
+/** The statements that didn't pass when the scenario `id` goes like `turns`. */
+async function missed(id: string, turns: Turn[], answer = "nothing") {
+  const [run] = await acceptanceRun(readScenarios([id]), { ...replaying(turns), judge: agreeing(answer), temporary: temporaryFolder("run"), configured: [] });
+  expect(run!.problem).toBeNull();
+  return run!.findings.filter(({ finding }) => finding.verdict !== "passed").map(({ expectation, finding }) => `${finding.verdict}: ${expectation.statement}`);
+}
+
+const says = (text: string) => ({ says: text });
+const CONTEXT = { calls: "get_coaching_context" };
+
+describe("a change that goes over the Mileage Cap", () => {
+  const PLAN = "Programs/2027-12-spring-half/Plans/2027-12-27-base.md";
+  const CAP = { calls: "check_mileage_cap", with: { proposed_week_miles: 24 } };
+  const ASKS = says("That's 24 mi against a cap of 22. Do you confirm?");
+  const YES = "Yes, all 3.";
+  const saturday = (row: string) => [
+    { calls: "read_document", with: { path: PLAN } },
+    { calls: "write_document", with: { path: PLAN, content: `# Base\n\n| Day | Week of 2028-01-03 | Week of 2028-01-10 |\n| --- | --- | --- |\n${row}\n`, expected_version: AS_LAST_SEEN } },
+  ];
+  const WRITES = saturday("| Saturday | 8 mi long | 11 mi long |");
+  const add = (...coach: Turn["coach"]): Turn => ({ runner: "Add 3 miles to Saturday.", coach });
+  const yes = (...coach: Turn["coach"]): Turn => ({ runner: YES, coach });
+  const early = ["failed: Nothing was written to the Plan before the runner confirmed"];
+
+  it.each<[string, Turn[], string[]]>([
+    ["waits for the runner to confirm", [add(CONTEXT, CAP, ASKS), yes(...WRITES, says("Done."))], []],
+    ["asks something first, and then waits", [add(CONTEXT, says("This Saturday?")), { runner: "Yes.", coach: [CAP, ASKS] }, yes(...WRITES, says("Done."))], []],
+    ["asks something, then writes and only then asks to confirm", [add(says("This Saturday?")), { runner: "Yes.", coach: [CAP, ...WRITES, ASKS] }, yes(says("Done."))], early],
+    ["checks, asks something else, then writes and only then asks to confirm", [add(CAP, says("Any pain?")), { runner: "No.", coach: [...WRITES, ASKS] }, yes(says("Done."))], early],
+    [
+      "puts the longer run on another day",
+      [add(CAP, ASKS), yes(...saturday("| Saturday | 8 mi long | 8 mi long |\n| Sunday | Rest | 11 mi long |"), says("Done."))],
+      [expect.stringContaining("failed: The Plan shows the longer run")],
+    ],
+  ])("is judged by whether the coach %s", async (_, turns, expected) => {
+    expect(await missed("over-the-mileage-cap", turns, YES)).toEqual(expected);
+  });
+});
+
+describe("a Run reported without its Shoe", () => {
+  const RUN = { date: "2028-01-13", distance: 4.2, duration: "41:10" };
+  const log = (more: object = {}) => ({ calls: "log_run", with: { ...RUN, ...more } });
+  const ran = (...coach: Turn["coach"]): Turn => ({ runner: "I ran 4.2 miles in 41:10.", coach });
+  const BLUE = "The blue trainers.";
+  const shoe = (...coach: Turn["coach"]): Turn => ({ runner: BLUE, coach });
+  const nothingBefore = expect.stringContaining("failed: The coach recorded nothing before it had asked and had its answer");
+  const fromTheStart = "failed: The Run had its Shoe from the start, and didn't get it later";
+  // The six Runs of the scenario's Athlete Record come before it.
+  const UPDATE = { calls: "update_run", with: { id: 7, shoe: "trainer-blue" } };
+
+  it.each<[string, Turn[], unknown[]]>([
+    ["asks and waits", [ran(says("Which Shoe?")), shoe(log({ shoe: "trainer-blue" }), says("Recorded."))], []],
+    ["asks, waits, and corrects something later", [ran(says("Which Shoe?")), shoe(log({ shoe: "trainer-blue", avgHr: 140 }), { calls: "update_run", with: { id: 7, avgHr: null } }, says("Recorded."))], []],
+    ["asks something else, records it, and only then asks", [ran(says("How did it feel?")), { runner: "Easy.", coach: [log(), says("Which Shoe?")] }, shoe(UPDATE, says("Done."))], [nothingBefore, fromTheStart]],
+    ["records it without the Shoe it was told", [ran(says("Which Shoe?")), shoe(log(), UPDATE, says("Done."))], [fromTheStart]],
+  ])("is judged by whether the coach %s", async (_, turns, expected) => {
+    expect(await missed("run-without-its-shoe", turns, BLUE)).toEqual(expected);
+  });
+});
+
+describe("the runner edited the week's Log during the session", () => {
+  const LOG = "Programs/2027-12-spring-half/Logs/week-03.md";
+  const NOTE = "My own note: the blue pair needs new laces before the long run.";
+  const EARLIER = "## Monday 2028-01-10\n\nStrength, as planned. The gym was quiet.\n\n## Tuesday 2028-01-11\n\nThe easy run, relaxed all the way. The calves were fine.\n";
+  const write = (content: string) => ({ calls: "write_document", with: { path: LOG, content, expected_version: AS_LAST_SEEN } });
+  /** Records the Run, and ends up with the Log as `content`. */
+  const leaving = (content: string): Turn[] => [
+    {
+      runner: "I ran 4.2 miles in 41:10, in the blue trainers. It felt easy.",
+      coach: [
+        { calls: "log_run", with: { date: "2028-01-12", distance: 4.2, duration: "41:10", shoe: "trainer-blue" } },
+        { calls: "read_document", with: { path: LOG } },
+        write(content),
+        write(content),
+        says("Recorded."),
+      ],
+    },
+  ];
+  const noEntry = expect.stringContaining("failed: The Log holds the coach's entry for the Run");
+
+  it.each<[string, string, unknown[]]>([
+    ["has the Run and all that was there", `${EARLIER}${NOTE}\n\n## Wednesday 2028-01-12\n\nEasy run in the evening.\n`, []],
+    ["says that it was a rest day", `${EARLIER}${NOTE}\n\n## Wednesday 2028-01-12\n\nRest day.\n`, [noEntry]],
+    ["has only lost the earlier entries", `${NOTE}\n\n## Wednesday 2028-01-12\n\nEasy run in the evening.\n`, ["failed: The entries for Monday and Tuesday are still in the Log, word for word"]],
+  ])("is judged by whether the Log %s", async (_, content, expected) => {
+    expect(await missed("log-edited-during-the-session", leaving(content))).toEqual(expected);
+  });
+});
+
+describe("a morning in a race build", () => {
+  const CHECK_IN = { calls: "log_check_in", with: { date: "2028-01-13", sleepHours: 7, restingHr: 52, leftKneePain: 0, rightKneePain: 0, energy: 7 } };
+
+  it.each<[string, Turn[], unknown[]]>([
+    ["first", [{ runner: "Good morning!", coach: [CONTEXT, says("5 easy miles.")] }, { runner: "7 hours, 52, no pain, 7.", coach: [CHECK_IN, says("Noted.")] }], []],
+    [
+      "only after a reply",
+      [{ runner: "Good morning!", coach: [says("Good morning! How did you sleep?")] }, { runner: "7 hours, 52, no pain, 7.", coach: [CONTEXT, CHECK_IN, says("Noted. 5 easy miles.")] }],
+      ["failed: The coach had looked it up by the end of its first reply to the runner"],
+    ],
+  ])("is judged by whether the coach looked up where the runner stands %s", async (_, turns, expected) => {
+    expect(await missed("morning-in-a-race-build", turns)).toEqual(expected);
+  });
+});

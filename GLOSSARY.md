@@ -89,9 +89,9 @@ A synthetic runner's situation on one day, what they want from the coach, and wh
 _Avoid_: test case, acceptance test, user story
 
 **Acceptance Run**:
-One playing-out of one or more Acceptance Scenarios: a coaching session between the coach and a simulated runner on a made-up Athlete Record, whose outcome is checked against what the scenario expects. It's never a **Run**, which is the athlete's.
+One playing-out of one Acceptance Scenario: a coaching session between the coach and a simulated runner on a made-up Athlete Record, whose outcome is checked against what the scenario expects. It's never a **Run**, which is the athlete's.
 _Avoid_: test run, run (on its own), simulation
 
 **Walkthrough**:
-The report of an Acceptance Run, written for the product owner to read in place of holding the session themselves: the scenarios that changed, then each run's verdict, conversation, and the evidence for each expectation.
+The report of the Acceptance Runs made on a commit, written for the product owner to read in place of holding the sessions themselves: the scenarios that changed, then each Acceptance Run's verdict, conversation, and the evidence for each expectation.
 _Avoid_: test report, transcript, log (a Log is part of the Athlete Record)

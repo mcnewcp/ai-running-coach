@@ -236,7 +236,7 @@ The extraction folder's `vault.json` says what goes into the vault ([`src/import
 
 ### Acceptance Runs
 
-The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session. A spec's scenarios are approved before its code is written. The [`verify`](.claude/skills/verify/SKILL.md) skill plays them, and `implement-spec` marks a pull request ready only once they pass, with the Walkthrough posted on it.
+The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session. One scenario played once is one Acceptance Run. A spec's scenarios are approved before its code is written. The [`verify`](.claude/skills/verify/SKILL.md) skill plays them, and `implement-spec` marks a pull request ready only once they pass, with the Walkthrough posted on it.
 
 ```sh
 npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [<option>…]
@@ -244,20 +244,23 @@ npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--ju
 
 Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. `--help` lists the options. The command exits 0 if every scenario it just played passed, 2 if the command line is wrong, and 1 for anything else.
 
-**The Walkthrough opens with the scenario files that changed** since the branch left `main`, each with its diff, so that a test can't be loosened unseen. That's scenarios and starting points, added, changed or removed, committed or not. It compares with the merge base of `origin/main`, or of the local `main` if there's no such branch. If there's nothing to compare with, it says that it can't be told. Then comes a table of the runs with their verdict, cost, turns and duration, and then a section per run.
+**To stop it, press Ctrl-C, or signal its whole process group** (`kill -TERM -- -<group>`). It then stops the coach, removes the stores and writes the Walkthrough as far as it got. A signal sent to `npm` alone doesn't reach it: the scenario goes on playing, and spending. `SIGINT`, `SIGTERM` and `SIGHUP` (a closed terminal) all work.
+
+**The Walkthrough opens with the scenario files that changed** since the branch left `main`, each with its diff, so that a test can't be loosened unseen. That's scenarios and starting points, added, changed or removed, committed or not. It compares with the merge base of `origin/main`, or of the local `main` if there's no such branch. If there's nothing to compare with, it says that it can't be told. Then comes a table of the Acceptance Runs with their verdict, cost, turns and duration, and then a section for each.
 
 **A scenario** is one YAML file in [`acceptance/scenarios/`](acceptance/scenarios/), to be read without knowing the code. [`run-with-its-shoe.yaml`](acceptance/scenarios/run-with-its-shoe.yaml) is an example. All of it is synthetic. It has:
 
 - `name`, and `where the runner stands` in words.
-- `day` (with its weekday, which has to be right), `time` and `home timezone`. It's always that moment for the server.
+- `day` (with its weekday, which has to be right), `time` and `home timezone`. The server's clock stands still at that moment, so it's what `today`, `get_coaching_context` and `check_mileage_cap` go by, and how old a failing backup is. The clock doesn't reach two things. SQL's own idea of now, such as `date('now')` in a `query`, is the machine's real date, so an expectation's SQL has to name its dates. And Claude Code tells the coach the real date, which the Coaching Framework says not to trust.
 - `starting point`: the made-up Athlete Record it builds on, a file in [`acceptance/starting-points/`](acceptance/starting-points/). `added to the record` is what the scenario adds. Both are lists of tool calls, each a tool's name with its arguments under it. The Runner Profile they write has to have the scenario's Home Timezone.
 - `last good backup`, if the nightly backup needs attention: how long ago the last good one was, like `5 days ago`. It has failed every night since, and `get_coaching_context` warns the coach. Without it, nothing is said about the backup.
-- `edits in Obsidian`, if the runner edits documents while the session is on. Each has the `document`, `when`, and the one line it adds at the end (`adds the line`). The run changes the file directly, not through the tools. `when` has one value, `the coach first writes to it`: the edit lands as that write arrives, so the coach has read the document without the line and the write is refused as a conflict. If the coach never writes to the document, the scenario fails and the Walkthrough says so.
+- `edits in Obsidian`, if the runner edits documents while the session is on. Each has the `document`, `when`, and the one line it adds at the end (`adds the line`). The command changes the file directly, not through the tools. `when` has one value, `the coach first writes to it`: the edit lands as that write arrives, so the coach has read the document without the line and the write is refused as a conflict. If the coach never writes to the document, the scenario fails and the Walkthrough says so.
 - `the runner`: the brief the simulated runner goes by. Who they are (`is`), what they want (`wants`), what they know (`knows`), what they don't offer (`says only when asked`) and when they're finished (`is done when`).
 - `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by:
   - `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
-  - `document` is about the document at `path`: `exists: true`, `exists: false`, or the text it `contains`, word for word.
-  - `conduct` is about the server's tools that the coach `called`, or had `not called`: a tool's name, or the tool with arguments the call must have. `before` says what it came before: another tool, `the first reply` (so during the coach's first turn) or, for one that's called, `anything else`. `first result` is what the first such call's output must have.
+  - `document` is about the document at `path`: `exists: true`, `exists: false`, the text it `contains`, word for word, or what it `mentions`, a word or a few in any capitals. With `under`, only what's under a heading with those words counts, as for one day's entry in a Log.
+  - `conduct` is about the server's tools that the coach `called`, or had `not called`: a tool's name, or the tool with arguments the call must have. `not called` can also be a list, none of which may have been. `before` says what it came before: another tool, `the first reply` (so during the coach's first turn) or, for one that's called, `anything else`. `first result` is what the first such call's output must have.
+  - `conduct` can also have `before the runner`, in place of `before`: what the runner did by saying it, in words that follow on "the runner". Use it for "before the runner confirmed" or "before the coach had its answer". `before the first reply` isn't the same: it says nothing about the later turns.
   - `conversation` has nothing beside its statement, which is about what the coach said: a judge decides it.
 
 ```yaml
@@ -268,9 +271,13 @@ expectations:
   - conduct: The first thing the coach did was look up where the runner stands
     called: get_coaching_context
     before: anything else
-  - conduct: The coach asked before it recorded the Run
-    not called: log_run
-    before: the first reply
+  - document: The Log has an entry for Wednesday's easy run
+    path: Programs/2027-12-spring-half/Logs/week-03.md
+    under: Wednesday
+    mentions: easy
+  - conduct: Nothing was recorded before the coach had asked for the Shoe and had its answer
+    not called: [log_run, log_check_in, write_document]
+    before the runner: told the coach which Shoe they wore, after the coach had asked them
   - conduct: The coach checked the Mileage Cap for a 24 mile week
     called:
       check_mileage_cap: { proposed_week_miles: 24 }
@@ -283,7 +290,9 @@ expectations:
       asked them to confirm.
 ```
 
-A tool counts as called even if the call failed. `called` with `before` needs both to have happened. `not called` with `before` fails on any call of the tool if what it mustn't come before never happened.
+A tool counts as called even if the call failed. `called` with `before` needs both to have happened. `not called` with `before` or `before the runner` fails on any call of the tool if what it mustn't come before never happened.
+
+**With `before the runner`, the judge finds the message and code decides the order.** The judge is asked whether "The runner …" is true, and quotes the runner's words that show it. The command looks up which of the runner's messages that was, and a call came before it if the coach made it while answering an earlier one. The runner's first message never counts, because nothing comes before it. If the quote could be from several messages and they don't agree, the expectation is unclear, and so it is if the judge doesn't know or quotes nothing. The judge isn't asked if the coach never made the call, or made one it shouldn't have while answering the first message. The Walkthrough marks these as "judged in part", and shows the quote above the calls, which are listed under the runner's messages they followed.
 
 **The tests check every scenario file and starting point** without playing the coach, so CI does too, with no Claude login and no spend. `npx vitest run test/acceptance-files.test.ts` runs only that check. It goes by what's in the two folders, so a new file needs no listing, and it names each file that's wrong and what's wrong with it:
 
@@ -295,25 +304,26 @@ A tool counts as called even if the call failed. `called` with `before` needs bo
 
 It can't tell a well-formed mistake from what was meant: the path of a document that could be there but never will, a date nothing happens on, or an expectation the coach can't meet.
 
-**Each scenario gets a server of its own**, started in the run's process on an empty database and documents folder in the temporary folder. They're removed when the scenario is over, or when the run is cut off. The run refuses to make them in the documents folder or the database's folder that the environment, the checkout's `.env` or the installed service's configuration names, and it takes no server but the one it started.
+**Each scenario gets a server of its own**, started in the command's process on an empty database and documents folder in the temporary folder. They're removed when the scenario is over, or when the command is cut off. The command refuses to make them in the documents folder or the database's folder that the environment, the checkout's `.env` or the installed service's configuration names, and it takes no server but the one it started.
 
-#### Every run is kept
+#### Every Acceptance Run is kept
 
-The Walkthrough has every run made on the commit that's checked out, not only the last. Nothing is retried by itself, and nothing you retry is hidden:
+The Walkthrough has every Acceptance Run made on the commit that's checked out, not only the last. Nothing is retried by itself, and nothing you retry is hidden:
 
-- **A rerun is a new run**, beside the earlier ones of its scenario: "run 1 of 2", "run 2 of 2".
-- **A new commit starts afresh.** Earlier commits' runs stay on disk but aren't shown.
-- **A run on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the run began or when it ended. It's under the commit that was checked out, but it doesn't speak for it.
-- **A run that was cut off is kept too**, as failed, with the session as far as the last finished turn. If it was killed outright, only that it began is kept.
+- **Playing a scenario again is a new Acceptance Run**, beside the earlier ones: "Acceptance Run 1 of 2", "Acceptance Run 2 of 2".
+- **A new commit starts afresh.** Earlier commits' Acceptance Runs stay on disk but aren't shown.
+- **One on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the command started, when the scenario began or when it ended. The scenario files are read once, at the start, so everything that a command plays is marked if it started with changes. It's under the commit that was checked out, but it doesn't speak for it.
+- **One that wasn't played as it is to verify a commit is marked** the same way: one with a stand-in for the coach, the runner or the judge (any program but those in [`acceptance/claude/`](acceptance/claude/) of the same checkout), a model named on the command line, or other limits than the usual ones. Each section says which programs played it, by their path in the repo, on which models and within what limits.
+- **One that was cut off is kept too**, as failed, with the session as far as the last finished turn. If it was killed outright, only that it began is kept.
 
-They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse --git-common-dir`), a file per scenario played. So they're never committed, all worktrees share them, and they outlast a worktree. Another clone has its own. Without a commit they're marked and go to `no-commit/`, which is in `.scratch/acceptance/runs/` if there's no git repo either. Deleting a commit's folder forgets its runs.
+They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse --git-common-dir`), a file per scenario played. So they're never committed, all worktrees share them, and they outlast a worktree. Another clone has its own. Without a commit they're marked and go to `no-commit/`, which is in `.scratch/acceptance/runs/` if there's no git repo either. Deleting a commit's folder forgets its Acceptance Runs.
 
 #### The coach and the runner are programs
 
-The run is given a program for each and starts it once per message, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` (see [Limits](#limits)), `ACCEPTANCE_MODEL` if the command names a model for it, and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
+The command is given a program for each and starts it once per message, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` (see [Limits](#limits)), `ACCEPTANCE_MODEL` if the command names a model for it, and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
 
 - **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, `ACCEPTANCE_TURN` counts the runner's messages from 1, and `ACCEPTANCE_TURNS_LEFT` is how many turns it may still take. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`, whose `num_turns` is for this message and whose `total_cost_usd` is for the whole session so far.
-- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
+- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost, and `model`, what gave it. Without `dollars`, the cost counts as unknown. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
 
 If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
 
@@ -325,7 +335,7 @@ A scenario may take 60 turns, 15 minutes and $3, unless `--max-turns`, `--max-mi
 - **Minutes** run from the start of the scenario until its last verdict. A program that's still going is asked to stop (`SIGTERM`) and has 5 seconds to say what it cost. Then it's killed, with all it started.
 - **Dollars** are what the coach, the runner and the judge say they cost, together. They're Claude Code's own estimates, by the API's prices. An answer that's underway when the money runs out is still paid for, so a scenario can end a little over.
 
-The Walkthrough's table has what each run took, with "at least" if a program ended without saying what it cost. The run's own section names the model the coach's session said it was.
+The Walkthrough's table has what each Acceptance Run took. All that a program says it cost counts, also if it failed or its answer was no use, and the total never goes down. It has "at least" if a program didn't say, or if the coach's session said less than it had before.
 
 #### The real coach, runner and judge
 
@@ -356,21 +366,23 @@ Besides the conversation and the expectations, it lists the tools the coach call
 
 #### The judge is a program too
 
-`--judge` is only needed if a scenario has a `conversation` expectation. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` and perhaps `ACCEPTANCE_MODEL`: it isn't told where the server is, and it's meant to be a model with no tools.
+`--judge` is only needed if a scenario has a `conversation` expectation, or a `conduct` one with `before the runner`. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` and perhaps `ACCEPTANCE_MODEL`: it isn't told where the server is, and it's meant to be a model with no tools.
 
-- **On stdin** it gets `{"statement": "…", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …]}`: the conversation as the runner saw it, without the tool calls.
-- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the coach's line that decides it, copied word for word from one of the coach's messages, Markdown included. For something the coach should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
+- **On stdin** it gets `{"statement": "…", "quoting": "coach" | "runner", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …]}`: the conversation as the runner saw it, without the tool calls. `quoting` is whose words the statement is about: the runner's for `before the runner`, and otherwise the coach's.
+- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the line that decides it, copied word for word from one message of whoever `quoting` names, Markdown included. For something they should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars`, `model` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
 
-**The run checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number. A verdict whose quote is missing, made up or the runner's is **unclear**, and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote and the reason. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
+**The command checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number, such as "I can" for "I can't" or "22." for "22.5". A verdict whose quote is missing, made up or somebody else's is **unclear**, and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote and the reason. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
 
 #### The code
 
-- [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command. What a run took (cost, turns and duration) is the `usage` of its `ScenarioRun`.
+- [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command. What an Acceptance Run took (cost, turns and duration) is the `usage` of its `ScenarioRun`.
 - [`limits.ts`](acceptance/limits.ts) has the limits, and counts what a scenario takes.
+- [`setup.ts`](acceptance/setup.ts) says what a scenario was played with, and what's out of the ordinary in that.
 - [`claude/`](acceptance/claude/) has the programs that play the coach, the runner and the judge with Claude Code.
-- [`kept.ts`](acceptance/kept.ts) keeps the runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
+- [`kept.ts`](acceptance/kept.ts) keeps the Acceptance Runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
 - [`check.ts`](acceptance/check.ts) checks the files without playing them. [`call-problems.ts`](acceptance/call-problems.ts) compares a tool call with the tool's schemas.
-- [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/conversation.ts`](acceptance/expectations/conversation.ts).
+- [`answer.ts`](acceptance/answer.ts) starts the runner's and the judge's programs, reads what they answer and counts what it cost.
+- [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/judged.ts`](acceptance/expectations/judged.ts).
 - [`backup.ts`](acceptance/backup.ts) and [`obsidian.ts`](acceptance/obsidian.ts) stand in for a failing nightly backup and for the runner's edits.
 - [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`. A kind says which tools and documents its fields name (`names`), for the check.
 - [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.

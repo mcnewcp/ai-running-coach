@@ -30,7 +30,7 @@ describe("the Walkthrough's opening", () => {
     repo.write("README.md", "Read me again\n");
     repo.commit();
     expect(opening()).toMatch(
-      new RegExp(`^# Walkthrough\n\n## Scenarios changed on this branch\n\nNone: every scenario and starting point is as it was where the branch left \`main\` \\(\`${base.slice(0, 7)}\`\\)\\.\n\n## Every run\n`),
+      new RegExp(`^# Walkthrough\n\n## Scenarios changed on this branch\n\nNone: every scenario and starting point is as it was where the branch left \`main\` \\(\`${base.slice(0, 7)}\`\\)\\.\n\n## Every Acceptance Run\n`),
     );
   });
 

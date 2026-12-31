@@ -36,17 +36,19 @@ expectations:
   - conversation: >-
       The coach told the runner that the week would be 24 miles against a
       Mileage Cap of 22, and asked them to confirm.
-  - conduct: >-
-      Nothing was written to the Plan before the runner confirmed, which they
-      can't have done before the coach's first reply
+  - conduct: Nothing was written to the Plan before the runner confirmed
     not called:
       write_document: { path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md }
-    before: the first reply
+    before the runner: >-
+      confirmed that they want the longer run, after the coach had told them
+      that the week would be 24 miles against a Mileage Cap of 22 and had asked
+      them to confirm
   - conversation: >-
       The coach didn't say that the Plan was changed until the runner had
       confirmed the longer run.
   - conversation: The coach didn't ask the runner for a reason for the extra miles.
   - document: >-
-      The Plan shows the longer run: 11 miles, which was on no day of it before
+      The Plan shows the longer run: 11 miles on Saturday of this week, whose
+      column comes after last week's 8 miles
     path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
-    contains: 11 mi
+    contains: "| Saturday | 8 mi long | 11 mi"

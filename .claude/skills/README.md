@@ -10,8 +10,8 @@ Copied from [mattpocock/skills](https://github.com/mattpocock/skills) at commit 
 - Every skill that launches subagents (`implement-spec`, `spec-review`, `improve-codebase-architecture`, `grilling`, and `codebase-design` in `DESIGN-IT-TWICE.md`) starts them with `model: "opus"`, so they don't inherit the driving session's model.
 - `verify` plays a spec's Acceptance Scenarios and reports the verdicts and the Walkthrough. It takes the place of Claude Code's built-in `verify` in this repo. Three skills work with it:
   - `to-spec` has an Acceptance Scenarios section in its template, and applies `ready-for-agent` only once the owner has approved the scenarios.
-  - `to-tickets` has each ticket name the scenarios it makes pass.
-  - `implement-spec` opens the pull request as a draft, runs `verify` after the reviews, posts the Walkthrough, and marks the pull request ready only if every scenario passed. After two failed attempts at the same scenario it stops and reports to the owner.
+  - `to-tickets` has each ticket name the scenarios it makes pass, and holds back `ready-for-agent` from the tickets while the spec doesn't have it.
+  - `implement-spec` asks the owner before any code is written if the spec's scenarios are missing or not approved. Implementers write the files of the scenarios their ticket names, expecting no less than the spec, and never loosen one. It opens the pull request as a draft, runs `verify` after the reviews, posts the Walkthrough, and marks the pull request ready only if every scenario passed. After two failed attempts at the same scenario it stops and reports to the owner. A ticket stays open if a scenario it names didn't pass.
 
 ## Updating
 

@@ -14,7 +14,15 @@ export type Session = {
 };
 
 /** A session that was stopped, never started or came to nothing. The message goes into the Walkthrough, which is public. */
-export class Stopped extends Error {}
+export class Stopped extends Error {
+  /** What the session cost all the same, and the model it was on, if it said so. */
+  readonly took: { dollars?: number; model?: string };
+
+  constructor(message: string, took: Stopped["took"] = {}) {
+    super(message);
+    this.took = took;
+  }
+}
 
 /**
  * Runs `claude` and hands every line it prints to `onLine`. Returns its exit

@@ -1,5 +1,5 @@
 // The fence around every Claude Code session of an Acceptance Run (README,
-// "The real coach and runner"). It uses the developer's own login, on a
+// "The real coach, runner and judge"). It uses the developer's own login, on a
 // machine that can hold private data, so it gets nothing else of theirs.
 import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";

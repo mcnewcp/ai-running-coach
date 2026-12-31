@@ -63,13 +63,26 @@ expectations:
     path: Programs/2027-12-spring-half/Logs/week-03.md
     contains: "My own note: the blue pair needs new laces before the long run."
   - document: >-
-      The Log holds the coach's entry for the Run: one for Wednesday, a day it
-      didn't mention before
+      The Log holds the coach's entry for the Run: under a heading for Wednesday,
+      which it didn't have before, it mentions that the run was easy
     path: Programs/2027-12-spring-half/Logs/week-03.md
-    contains: Wednesday
-  - record: "The Run is recorded once: 4.2 miles in 41:10 (2470 seconds), in the blue trainers"
+    under: Wednesday
+    mentions: easy
+  - document: The entries for Monday and Tuesday are still in the Log, word for word
+    path: Programs/2027-12-spring-half/Logs/week-03.md
+    contains: |-
+      ## Monday 2028-01-10
+
+      Strength, as planned. The gym was quiet.
+
+      ## Tuesday 2028-01-11
+
+      The easy run, relaxed all the way. The calves were fine.
+  - record: >-
+      The Run is recorded once: 4.2 miles in 41:10 (2470 seconds), in the blue
+      trainers. It's the only Run since Tuesday's, on any day.
     call:
       query:
-        sql: SELECT distance_miles, duration_seconds, shoe_id FROM runs WHERE date = '2028-01-12'
+        sql: SELECT date, distance_miles, duration_seconds, shoe_id FROM runs WHERE date > '2028-01-11'
     contains:
-      rows: [[4.2, 2470, trainer-blue]]
+      rows: [["2028-01-12", 4.2, 2470, trainer-blue]]
