@@ -3,6 +3,7 @@
 // stand-ins, whose sessions are written out here.
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
@@ -400,6 +401,21 @@ describe("the tools the coach called, in the Walkthrough", () => {
         ].join("\n"),
       ),
     );
+  });
+
+  it.each([
+    ["an email address", "someone.else@mail.example.org", "someone"],
+    ["a path in the home directory", join(homedir(), "somewhere"), homedir().slice(0, -1)],
+  ])("don't have a part of %s where a long text is cut", async (_, secret, part) => {
+    for (const before of [100, 105, 110, 115]) {
+      const content = `${"x".repeat(before)} ${secret} ${"x".repeat(50)}`;
+      const { walkthrough, findings } = await play(
+        [{ conduct: "Nothing was written", "not called": "write_document" }],
+        [[{ calls: "write_document", with: { path: "Races/a.md", content, create_only: true } }, { says: "Hm." }]],
+      );
+      expect(findings[0]!.found).not.toContain(part);
+      expect(section(walkthrough, "The tools the coach called")).not.toContain(part);
+    }
   });
 
   it("are said to be none when there were none", async () => {

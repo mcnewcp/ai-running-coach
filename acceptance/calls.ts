@@ -1,5 +1,6 @@
 // The session's own record of the tools the coach called, as it's shown.
 import type { SessionEvent } from "./session";
+import { withoutPrivate } from "./walkthrough/private";
 
 export type CallEvent = SessionEvent & { kind: "call" };
 
@@ -37,9 +38,9 @@ export function callLine({ tool, args, result }: CallEvent): string {
   return `${tool}${argsText(args)}${outcome(result)}`;
 }
 
-/** Arguments as they follow a tool's name, or nothing if there are none. */
+/** Arguments as they follow a tool's name, or nothing if there are none. What's private goes before a text is cut, or a part of it could be left. */
 export const argsText = (args: Record<string, unknown>): string =>
-  Object.keys(args).length === 0 ? "" : ` ${JSON.stringify(args, (_, value: unknown) => (typeof value === "string" ? shortened(value) : value))}`;
+  Object.keys(args).length === 0 ? "" : ` ${JSON.stringify(args, (_, value: unknown) => (typeof value === "string" ? shortened(withoutPrivate(value)) : value))}`;
 
 function outcome(result: CallEvent["result"]): string {
   if (result === null) return " → nothing came back";
