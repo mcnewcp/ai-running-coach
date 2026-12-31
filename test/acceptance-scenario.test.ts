@@ -63,6 +63,8 @@ describe("a scenario file that's wrong", () => {
     ],
     ["expects nothing", { ...valid, expectations: [] }, /expectations: /],
     ["has a kind of expectation there isn't", { ...valid, expectations: [{ hope: "It went well" }] }, /expectations > 0: an expectation is one of these kinds: record/],
+    ["states nothing", { ...valid, expectations: [{ conversation: " " }] }, /expectations > 0 > conversation: /],
+    ["has a Conversation expectation with more than its statement", { ...valid, expectations: [{ conversation: "Said hello", quote: "Hello" }] }, /quote/],
     ["leaves out what a kind needs", { ...valid, expectations: [{ record: "No Run", contains: {} }] }, /expectations > 0 > call: /],
     [
       "calls two tools at once",

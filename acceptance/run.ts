@@ -3,7 +3,8 @@
 import { failingBackup } from "./backup";
 import type { ConfiguredStores } from "./configured";
 import { buildStartingRecord } from "./starting-record";
-import type { Expectation, Finding, Verdict } from "./expectations";
+import type { Evidence, Expectation, Finding, Verdict } from "./expectations";
+import { judgementOf } from "./judge";
 import type { Scenario } from "./scenario";
 import { holdSession, type Players, type SessionEvent } from "./session";
 import { connectTo, startThrowaway } from "./throwaway";
@@ -19,6 +20,8 @@ export type ScenarioRun = {
 };
 
 export type RunOptions = Players & {
+  /** The program that decides Conversation expectations. Only needed if a scenario has one. */
+  judge?: string;
   /** The folder to make the throwaway stores in. */
   temporary: string;
   /** The stores to stay out of. */
@@ -26,12 +29,16 @@ export type RunOptions = Players & {
 };
 
 export async function acceptanceRun(scenarios: Scenario[], options: RunOptions): Promise<ScenarioRun[]> {
+  const judged = scenarios.filter(({ expectations }) => expectations.some(({ judged }) => judged));
+  if (judged.length > 0 && !options.judge) {
+    throw new Error(`Give --judge, the program that decides Conversation expectations. These scenarios have some: ${judged.map(({ id }) => id).join(", ")}.`);
+  }
   const runs: ScenarioRun[] = [];
   for (const scenario of scenarios) runs.push(await runScenario(scenario, options));
   return runs;
 }
 
-async function runScenario(scenario: Scenario, { temporary, configured, ...players }: RunOptions): Promise<ScenarioRun> {
+async function runScenario(scenario: Scenario, { temporary, configured, judge, ...players }: RunOptions): Promise<ScenarioRun> {
   const now = scenario.moment.instant;
   const backup = scenario.lastGoodBackup === null ? null : failingBackup(scenario.lastGoodBackup, now);
   const server = await startThrowaway({ clock: () => now, temporary, configured, backup });
@@ -48,14 +55,21 @@ async function runScenario(scenario: Scenario, { temporary, configured, ...playe
     }
     // Also after a session that broke off: what it left helps to see why.
     if (session.length > 0) {
+      const folder = server.folder("judge");
+      const evidence: Evidence = { tools, session, judge: (question) => judgementOf(judge!, folder, question) };
       for (const expectation of scenario.expectations) {
-        findings.push({ expectation, finding: await expectation.check({ tools, session }) });
+        findings.push({ expectation, finding: await expectation.check(evidence) });
       }
     }
     await tools.close();
-    const passed = problem === null && findings.every(({ finding }) => finding.verdict === "passed");
-    return { scenario, session, problem, findings, verdict: passed ? "passed" : "failed" };
+    return { scenario, session, problem, findings, verdict: problem === null ? overall(findings) : "failed" };
   } finally {
     await server.close();
   }
+}
+
+/** A scenario passes only if all its expectations did. One that failed outweighs one that's unclear. */
+function overall(findings: ScenarioRun["findings"]): Verdict {
+  const verdicts = findings.map(({ finding }) => finding.verdict);
+  return (["failed", "unclear"] as const).find((verdict) => verdicts.includes(verdict)) ?? "passed";
 }

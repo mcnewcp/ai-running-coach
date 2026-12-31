@@ -1,11 +1,12 @@
 import type { ScenarioRun } from "../run";
+import type { Expectation } from "../expectations";
 import { verbatim, VERDICTS } from "./markdown";
 
 /** Each expectation with its verdict and the evidence for it. */
 export function expectations({ scenario, findings }: ScenarioRun): string {
-  const checked = findings.map(({ expectation: { kind, statement }, finding: { verdict, expected, found, reason } }) =>
+  const checked = findings.map(({ expectation, finding: { verdict, expected, found, reason } }) =>
     [
-      `#### ${VERDICTS[verdict]} (${kind}): ${statement}`,
+      `#### ${VERDICTS[verdict]} ${stated(expectation)}`,
       ...(reason ? ["Why:", verbatim(reason)] : []),
       "Expected:",
       verbatim(expected),
@@ -13,6 +14,9 @@ export function expectations({ scenario, findings }: ScenarioRun): string {
       verbatim(found),
     ].join("\n\n"),
   );
-  const unchecked = scenario.expectations.slice(findings.length).map(({ kind, statement }) => `#### Not checked (${kind}): ${statement}`);
+  const unchecked = scenario.expectations.slice(findings.length).map((expectation) => `#### Not checked ${stated(expectation)}`);
   return ["### Expectations", ...checked, ...unchecked].join("\n\n");
 }
+
+/** What must be true, after its kind and whether that's for a judge to decide. */
+const stated = ({ kind, statement, judged }: Expectation) => `(${judged ? `${kind}, judged` : kind}): ${statement}`;

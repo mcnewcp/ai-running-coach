@@ -1,7 +1,7 @@
 // The acceptance command: plays Acceptance Scenarios and writes the
 // Walkthrough (README, "Acceptance Runs").
 //
-//   npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--walkthrough <file>]
+//   npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [--walkthrough <file>]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -16,11 +16,12 @@ const CHECKOUT = resolve(import.meta.dirname, "..");
 /** Gitignored: a Walkthrough isn't part of the repo. */
 const WALKTHROUGH = join(CHECKOUT, ".scratch/acceptance/walkthrough.md");
 
-const USAGE = `Usage: npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--walkthrough <file>]
+const USAGE = `Usage: npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [--walkthrough <file>]
 
   <scenario>             the name of a file in acceptance/scenarios/, without .yaml. All of them if none is given
   --coach <program>      the program that plays the coach
   --runner <program>     the program that plays the runner
+  --judge <program>      the program that decides Conversation expectations. Needed if a scenario has any
   --walkthrough <file>   where to write the Walkthrough, if not to .scratch/acceptance/walkthrough.md`;
 
 // Exiting removes the stores and stops the coach.
@@ -53,15 +54,22 @@ function readOptions() {
       options: {
         coach: { type: "string" },
         runner: { type: "string" },
+        judge: { type: "string" },
         walkthrough: { type: "string" },
         help: { type: "boolean" },
       },
     });
     if (values.help) return "help";
-    const { coach, runner } = values;
+    const { coach, runner, judge } = values;
     if (!coach || !runner) throw new Error("Give both --coach and --runner.");
     // The programs run in folders of their own.
-    return { scenarios: positionals, coach: resolve(coach), runner: resolve(runner), file: resolve(values.walkthrough ?? WALKTHROUGH) };
+    return {
+      scenarios: positionals,
+      coach: resolve(coach),
+      runner: resolve(runner),
+      judge: judge ? resolve(judge) : undefined,
+      file: resolve(values.walkthrough ?? WALKTHROUGH),
+    };
   } catch (error) {
     console.error(`${(error as Error).message}\n\n${USAGE}`);
     process.exit(2);
