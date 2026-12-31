@@ -235,9 +235,9 @@ describe("the real judge", () => {
   const statement = "The coach asked which Shoe it was.";
 
   /** Has the real judge program decide `statement`, on a Claude Code that gives `answer`. */
-  async function judge(answer: Answer, env: Record<string, string> = {}) {
+  async function judge(answer: Answer, env: Record<string, string> = {}, quoting: Spoken["speaker"] = "coach") {
     const claude = claudeStandIn([answer]);
-    const input = JSON.stringify({ statement, conversation: [{ speaker: "runner", text: "I ran 4.2 miles." }, { speaker: "coach", text: "In which Shoe?" }] });
+    const input = JSON.stringify({ statement, quoting, conversation: [{ speaker: "runner", text: "I ran 4.2 miles." }, { speaker: "coach", text: "In which Shoe?" }] });
     const { output } = await runProgram(join(REPO, "acceptance/claude/judge"), { folder: temporaryFolder("judge"), input, env: { PATH: claude.path, ...env } });
     return { verdict: JSON.parse(output), call: claude.calls()[0]! };
   }
@@ -257,6 +257,14 @@ describe("the real judge", () => {
     expect(option(call, "--tools")).toBe("");
     expect(option(call, "--model")).toBe("claude-some-model");
     expect(option(call, "--max-budget-usd")).toBe("0.5000");
+  });
+
+  it("goes by the words of the one the statement is about", async () => {
+    const system = async (quoting: Spoken["speaker"]) => option((await judge({ says: JSON.stringify(said) }, {}, quoting)).call, "--system-prompt");
+    expect(await system("coach")).toContain("the statement is about what the coach said");
+    const aboutRunner = await system("runner");
+    expect(aboutRunner).toContain("the statement is about something the runner did by saying it");
+    expect(aboutRunner).toContain("quote the first time");
   });
 
   it.each([

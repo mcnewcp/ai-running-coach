@@ -137,6 +137,7 @@ describe("the judge", () => {
     await run(expecting({ conversation: ASKED }), judge);
     expect(JSON.parse(readFileSync(heard, "utf8"))).toEqual({
       statement: ASKED,
+      quoting: "coach",
       conversation: [
         { speaker: "runner", text: "Add 3 miles to Saturday, please." },
         { speaker: "coach", text: "Let me check that." },

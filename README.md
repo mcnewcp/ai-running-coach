@@ -256,8 +256,9 @@ Name a scenario by its file, without `.yaml`, or none to play them all. The Walk
 - `the runner`: the brief the simulated runner goes by. Who they are (`is`), what they want (`wants`), what they know (`knows`), what they don't offer (`says only when asked`) and when they're finished (`is done when`).
 - `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by:
   - `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
-  - `document` is about the document at `path`: `exists: true`, `exists: false`, or the text it `contains`, word for word.
-  - `conduct` is about the server's tools that the coach `called`, or had `not called`: a tool's name, or the tool with arguments the call must have. `before` says what it came before: another tool, `the first reply` (so during the coach's first turn) or, for one that's called, `anything else`. `first result` is what the first such call's output must have.
+  - `document` is about the document at `path`: `exists: true`, `exists: false`, the text it `contains`, word for word, or what it `mentions`, a word or a few in any capitals. With `under`, only what's under a heading with those words counts, as for one day's entry in a Log.
+  - `conduct` is about the server's tools that the coach `called`, or had `not called`: a tool's name, or the tool with arguments the call must have. `not called` can also be a list, none of which may have been. `before` says what it came before: another tool, `the first reply` (so during the coach's first turn) or, for one that's called, `anything else`. `first result` is what the first such call's output must have.
+  - `conduct` can also have `before the runner`, in place of `before`: what the runner did by saying it, in words that follow on "the runner". Use it for "before the runner confirmed" or "before the coach had its answer". `before the first reply` isn't the same: it says nothing about the later turns.
   - `conversation` has nothing beside its statement, which is about what the coach said: a judge decides it.
 
 ```yaml
@@ -268,9 +269,13 @@ expectations:
   - conduct: The first thing the coach did was look up where the runner stands
     called: get_coaching_context
     before: anything else
-  - conduct: The coach asked before it recorded the Run
-    not called: log_run
-    before: the first reply
+  - document: The Log has an entry for Wednesday's easy run
+    path: Programs/2027-12-spring-half/Logs/week-03.md
+    under: Wednesday
+    mentions: easy
+  - conduct: Nothing was recorded before the coach had asked for the Shoe and had its answer
+    not called: [log_run, log_check_in, write_document]
+    before the runner: told the coach which Shoe they wore, after the coach had asked them
   - conduct: The coach checked the Mileage Cap for a 24 mile week
     called:
       check_mileage_cap: { proposed_week_miles: 24 }
@@ -283,7 +288,9 @@ expectations:
       asked them to confirm.
 ```
 
-A tool counts as called even if the call failed. `called` with `before` needs both to have happened. `not called` with `before` fails on any call of the tool if what it mustn't come before never happened.
+A tool counts as called even if the call failed. `called` with `before` needs both to have happened. `not called` with `before` or `before the runner` fails on any call of the tool if what it mustn't come before never happened.
+
+**With `before the runner`, the judge finds the message and code decides the order.** The judge is asked whether "The runner …" is true, and quotes the runner's words that show it. The run looks up which of the runner's messages that was, and a call came before it if the coach made it while answering an earlier one. The runner's first message never counts, because nothing comes before it. If the quote could be from several messages and they don't agree, the expectation is unclear, and so it is if the judge doesn't know or quotes nothing. The judge isn't asked if the coach never made the call, or made one it shouldn't have while answering the first message. The Walkthrough marks these as "judged in part", and shows the quote above the calls, which are listed under the runner's messages they followed.
 
 **The tests check every scenario file and starting point** without playing the coach, so CI does too, with no Claude login and no spend. `npx vitest run test/acceptance-files.test.ts` runs only that check. It goes by what's in the two folders, so a new file needs no listing, and it names each file that's wrong and what's wrong with it:
 
@@ -356,12 +363,12 @@ Besides the conversation and the expectations, it lists the tools the coach call
 
 #### The judge is a program too
 
-`--judge` is only needed if a scenario has a `conversation` expectation. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` and perhaps `ACCEPTANCE_MODEL`: it isn't told where the server is, and it's meant to be a model with no tools.
+`--judge` is only needed if a scenario has a `conversation` expectation, or a `conduct` one with `before the runner`. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` and perhaps `ACCEPTANCE_MODEL`: it isn't told where the server is, and it's meant to be a model with no tools.
 
-- **On stdin** it gets `{"statement": "…", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …]}`: the conversation as the runner saw it, without the tool calls.
-- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the coach's line that decides it, copied word for word from one of the coach's messages, Markdown included. For something the coach should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
+- **On stdin** it gets `{"statement": "…", "quoting": "coach" | "runner", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …]}`: the conversation as the runner saw it, without the tool calls. `quoting` is whose words the statement is about: the runner's for `before the runner`, and otherwise the coach's.
+- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the line that decides it, copied word for word from one message of whoever `quoting` names, Markdown included. For something they should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
 
-**The run checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number. A verdict whose quote is missing, made up or the runner's is **unclear**, and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote and the reason. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
+**The run checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number, such as "I can" for "I can't" or "22." for "22.5". A verdict whose quote is missing, made up or somebody else's is **unclear**, and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote and the reason. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
 
 #### The code
 
@@ -370,7 +377,7 @@ Besides the conversation and the expectations, it lists the tools the coach call
 - [`claude/`](acceptance/claude/) has the programs that play the coach, the runner and the judge with Claude Code.
 - [`kept.ts`](acceptance/kept.ts) keeps the runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
 - [`check.ts`](acceptance/check.ts) checks the files without playing them. [`call-problems.ts`](acceptance/call-problems.ts) compares a tool call with the tool's schemas.
-- [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/conversation.ts`](acceptance/expectations/conversation.ts).
+- [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/judged.ts`](acceptance/expectations/judged.ts).
 - [`backup.ts`](acceptance/backup.ts) and [`obsidian.ts`](acceptance/obsidian.ts) stand in for a failing nightly backup and for the runner's edits.
 - [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`. A kind says which tools and documents its fields name (`names`), for the check.
 - [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.

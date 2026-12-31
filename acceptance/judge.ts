@@ -1,19 +1,19 @@
-// The judge: a program that decides whether a statement about what the coach
-// said is true of a conversation (README, "The judge is a program too").
+// The judge: a program that decides whether a statement about what the coach,
+// or the runner, said is true of a conversation (README, "The judge is a program too").
 import { z } from "zod";
 import { runProgram } from "./command";
 import type { Meter } from "./limits";
 import type { Spoken } from "./session";
 
-/** What the judge is asked. It's all it's given to go by. */
-export type Question = { statement: string; conversation: Spoken[] };
+/** What the judge is asked. It's all it's given to go by. The statement is about what `quoting` said, and it's their words that have to show it. */
+export type Question = { statement: string; quoting: Spoken["speaker"]; conversation: Spoken[] };
 
 /** What it cost, if anything. */
 const dollars = z.number().nonnegative().default(0);
 const answer = z.object({
   dollars,
   verdict: z.enum(["passed", "failed", "unclear"]),
-  /** The coach's words that decide it, as the coach said them. */
+  /** The words that decide it, as they were said. */
   quote: z.string().nullish(),
   /** The judge's reason, in a line or a few. */
   why: z.string().nullish(),
@@ -30,7 +30,7 @@ export type JudgeProgram = {
   model?: string;
 };
 
-/** What the judge says. What it cost is added to `meter`. Its word isn't evidence: whether the coach said what it quotes is for the caller to check. */
+/** What the judge says. What it cost is added to `meter`. Its word isn't evidence: whether somebody said what it quotes is for the caller to check. */
 export async function judgementOf({ program, folder, model }: JudgeProgram, question: Question, meter: Meter): Promise<Judgement> {
   const { left } = meter;
   const env = { ACCEPTANCE_DOLLARS_LEFT: left.dollars.toFixed(4), ...(model && { ACCEPTANCE_MODEL: model }) };

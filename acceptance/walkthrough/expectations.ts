@@ -19,4 +19,4 @@ export function expectations({ scenario, findings }: ScenarioRun): string {
 }
 
 /** What must be true, after its kind and whether that's for a judge to decide. */
-const stated = ({ kind, statement, judged }: Expectation) => `(${judged ? `${kind}, judged` : kind}): ${statement}`;
+const stated = ({ kind, statement, judged }: Expectation) => `(${kind}${judged === "in part" ? ", judged in part" : judged ? ", judged" : ""}): ${statement}`;

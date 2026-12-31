@@ -23,6 +23,12 @@ export function serverCalls(session: SessionEvent[]): ServerCall[] {
   return calls;
 }
 
+/** The calls a line each, with their numbers, under the runner's message that the coach was answering. */
+export const callsByMessage = (calls: ServerCall[]): string =>
+  calls
+    .flatMap(({ call, number, turn }, index) => [...(calls[index - 1]?.turn === turn ? [] : [`After the runner's message ${turn}:`]), `${number}. ${callLine(call)}`])
+    .join("\n");
+
 /** The longest text to show of an argument. A document's whole text would hide the calls around it. */
 const LONGEST = 120;
 
