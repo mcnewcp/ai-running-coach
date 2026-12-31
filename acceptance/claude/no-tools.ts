@@ -1,0 +1,51 @@
+// Asks a model with no tools: the simulated runner is one. Each question is a
+// session of its own, which has nothing to go by but what it's given.
+import { z } from "zod";
+import { claude, Stopped } from "./claude.ts";
+import { flags, settingsFor } from "./fence.ts";
+
+/** The model that plays the runner, unless another is named. The coach's isn't set here: it's the account's default, as in its VM. */
+export const MODEL = "claude-opus-5-6";
+
+export type Question = {
+  /** Who the model is and how it answers. It's all the instructions it has. */
+  system: string;
+  prompt: string;
+  model?: string;
+  /** What it may cost, as Claude Code takes it. */
+  dollars?: string;
+};
+
+/** What it said, or null if it ran out of money, and what it cost. */
+export type Answer = { text: string | null; dollars: number };
+
+const result = z.object({
+  type: z.literal("result"),
+  subtype: z.string(),
+  is_error: z.boolean(),
+  result: z.string().optional(),
+  total_cost_usd: z.number(),
+});
+
+/** Asks a model, from the empty folder this program works in. */
+export async function ask({ system, prompt, model = MODEL, dollars }: Question): Promise<Answer> {
+  const folder = process.cwd();
+  const has = { tools: [], server: false };
+  const args = [
+    ...flags(has, settingsFor(folder)),
+    // None of the developer's settings, and so none of their plugins and hooks.
+    "--restricted",
+    "--no-session-persistence",
+    "--system-prompt", system,
+    "--model", model,
+    ...(dollars ? ["--max-budget-usd", dollars] : []),
+  ];
+  let end: z.infer<typeof result> | undefined;
+  await claude({ args, folder, input: prompt, has, env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" } }, (line) => {
+    end = result.safeParse(JSON.parse(line)).data ?? end;
+  });
+  if (!end) throw new Stopped("Claude Code ended without an answer");
+  if (end.subtype === "error_max_budget_usd") return { text: null, dollars: end.total_cost_usd };
+  if (end.is_error || end.result === undefined) throw new Stopped(`Claude Code ended with an error (${end.subtype}): ${end.result ?? ""}`);
+  return { text: end.result, dollars: end.total_cost_usd };
+}

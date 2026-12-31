@@ -1,0 +1,124 @@
+// What a scenario takes, and the limits that end it, with stand-ins for the
+// coach and the runner.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { expectationSchema } from "../acceptance/expectations";
+import { LIMITS } from "../acceptance/limits";
+import { acceptanceRun, type RunOptions } from "../acceptance/run";
+import { readScenarios } from "../acceptance/scenario";
+import { walkthrough } from "../acceptance/walkthrough";
+import { replaying, shell, type Turn } from "./stand-ins";
+import { temporaryFolder } from "./temporary-folder";
+
+const TRACER = "run-with-its-shoe";
+const recording = JSON.parse(readFileSync(join(import.meta.dirname, `fixtures/sessions/${TRACER}.json`), "utf8")) as Turn[];
+
+/** Runs the tracer scenario, by default with its recorded session. */
+async function run(options: Partial<Omit<RunOptions, "limits">> & { limits?: Partial<typeof LIMITS> } = {}) {
+  const limits = { turns: 60, minutes: 15, dollars: 3, ...options.limits };
+  const runs = await acceptanceRun(readScenarios([TRACER]), { ...replaying(recording), temporary: temporaryFolder("run"), configured: [], ...options, limits });
+  return { ...runs[0]!, walkthrough: walkthrough(runs) };
+}
+
+/** A program that prints one line, and then does what `then` says. */
+const printing = (line: object, then = "") => shell(`cat > /dev/null\ncat <<'END'\n${JSON.stringify(line)}\nEND\n${then}`);
+
+describe("what a scenario takes", () => {
+  it("is in the Walkthrough: its cost, turns and duration, and the coach's model", async () => {
+    // The coach is started twice, for 5 cents and a call and a reply each. The runner is asked 3 times, for a cent.
+    const outcome = await run();
+    expect(outcome.usage).toEqual({ cost: expect.closeTo(0.13), turns: 4, seconds: expect.any(Number), model: "stand-in-coach" });
+    expect(outcome.walkthrough).toMatch(/\| ✅ Passed \| \$0\.13 \| 4 \| \d+s \|/);
+    expect(outcome.walkthrough).toContain("the coach was stand-in-coach");
+  });
+
+  it("is at least so much, if a program ended without saying what it took", async () => {
+    const call = { type: "assistant", message: { content: [{ type: "tool_use", id: "1", name: "mcp__ai-running-coach__today", input: {} }] } };
+    const outcome = await run({ coach: printing(call, "exit 3") });
+    expect(outcome.walkthrough).toContain("| at least $0.01 | at least 1 |");
+  });
+});
+
+describe("a limit", () => {
+  it.each([
+    ["turns", { turns: 2 }, "The scenario reached its turn limit (2 turns)."],
+    ["spending", { dollars: 0.05 }, "The scenario reached its spending limit ($0.05)."],
+  ])("on %s ends the scenario, fails it, and is named in the Walkthrough", async (_, limits, problem) => {
+    const outcome = await run({ limits });
+    expect(outcome).toMatchObject({ verdict: "failed", problem });
+    expect(outcome.walkthrough).toContain(problem);
+    // The recording has three.
+    expect(outcome.session.filter(({ kind }) => kind === "coach")).toHaveLength(1);
+  });
+
+  it("isn't reached by a scenario that takes just that many turns", async () => {
+    expect(await run({ limits: { turns: 4 } })).toMatchObject({ verdict: "passed", problem: null });
+  });
+
+  it("on time stops the coach where it is, with all it started, and keeps what it did", async () => {
+    const said = { type: "assistant", message: { content: [{ type: "text", text: "One moment." }] } };
+    // Claude Code says so in the runner's place when it's interrupted.
+    const interrupted = { type: "user", message: { content: [{ type: "text", text: "[Request interrupted by user]" }] } };
+    const coach = printing(said, `echo '${JSON.stringify(interrupted)}'\nprintf '{"type":"assi'\nsleep 60 &\nsleep 60`);
+    const started = performance.now();
+    const outcome = await run({ coach, limits: { minutes: 0.02 } });
+    expect(outcome).toMatchObject({ verdict: "failed", problem: "The scenario reached its time limit (0.02 minutes)." });
+    expect(outcome.session.at(-1)).toEqual({ kind: "coach", text: "One moment." });
+    expect(performance.now() - started).toBeLessThan(15_000);
+  });
+
+  it("on time stops the runner too", async () => {
+    const outcome = await run({ runner: shell("exec sleep 60"), limits: { minutes: 0.005 } });
+    expect(outcome.problem).toBe("The scenario reached its time limit (0.005 minutes).");
+  });
+
+  it.each([
+    ["error_max_turns", "turn limit (60 turns)"],
+    ["error_max_budget_usd", "spending limit ($3.00)"],
+  ])("is also reached when Claude Code ends with %s", async (subtype, limit) => {
+    const outcome = await run({ coach: printing({ type: "result", subtype, is_error: true, num_turns: 5, total_cost_usd: 1.5 }, "exit 1") });
+    expect(outcome.problem).toBe(`The scenario reached its ${limit}.`);
+    expect(outcome.usage).toMatchObject({ turns: 5, cost: expect.closeTo(1.51) });
+  });
+
+  it("is also reached when the runner is out of money", async () => {
+    const outcome = await run({ runner: printing({ outOf: "dollars", dollars: 0.5 }) });
+    expect(outcome.problem).toBe("The scenario reached its spending limit ($3.00).");
+  });
+
+  describe("while the judge decides", () => {
+    const scenario = () => ({ ...readScenarios([TRACER])[0]!, expectations: [expectationSchema.parse({ conversation: "The coach said it's recorded." })] });
+    const judging = async (judge: string, limits: Partial<typeof LIMITS> = {}) => {
+      const options = { ...replaying(recording), judge, temporary: temporaryFolder("run"), configured: [], limits: { turns: 60, minutes: 15, dollars: 3, ...limits } };
+      const runs = await acceptanceRun([scenario()], options);
+      return { ...runs[0]!, walkthrough: walkthrough(runs) };
+    };
+    const verdict = { verdict: "passed", quote: "It's recorded" };
+
+    it("counts what the judge costs too", async () => {
+      expect(await judging(printing({ ...verdict, dollars: 0.5 }))).toMatchObject({ verdict: "passed", usage: { cost: expect.closeTo(0.63) } });
+    });
+
+    it.each([
+      ["has no money left", () => printing({ outOf: "dollars", dollars: 0.5 }), {}, "spending limit ($3.00)"],
+      ["would go over", () => printing(verdict), { dollars: 0.13 }, "spending limit ($0.13)"],
+      ["takes too long", () => shell("exec sleep 60"), { minutes: 0.08 }, "time limit (0.08 minutes)"],
+    ])("fails the scenario if the judge %s, and leaves the expectation unclear", async (_, judge, limits, limit) => {
+      const outcome = await judging(judge(), limits);
+      expect(outcome).toMatchObject({ verdict: "failed", problem: `The scenario reached its ${limit}.`, findings: [{ finding: { verdict: "unclear" } }] });
+    });
+  });
+
+  it("is told to both programs as what's left of it", async () => {
+    const file = join(temporaryFolder("left"), "left");
+    const note = (who: string) => `echo "${who} $ACCEPTANCE_TURNS_LEFT $ACCEPTANCE_DOLLARS_LEFT" >> '${file}'`;
+    await run({
+      runner: printing({ says: "Hi!", dollars: 0.5 }, note("runner")),
+      coach: printing({ type: "result", subtype: "success", is_error: false, num_turns: 10, total_cost_usd: 1 }, note("coach")),
+      limits: { turns: 20 },
+    });
+    // What the coach says it cost is for the whole session, and so doesn't add up.
+    expect(readFileSync(file, "utf8").trimEnd().split("\n")).toEqual(["runner  3.0000", "coach 20 2.5000", "runner  1.5000", "coach 10 1.0000", "runner  1.0000"]);
+  });
+});

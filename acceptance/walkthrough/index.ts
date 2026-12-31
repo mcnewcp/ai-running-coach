@@ -10,6 +10,7 @@ import { changes } from "./changes";
 import { conversation } from "./conversation";
 import { expectations } from "./expectations";
 import { heading } from "./heading";
+import { withoutPrivate } from "./private";
 import { table } from "./table";
 import { toolCalls } from "./tool-calls";
 
@@ -56,7 +57,7 @@ export function walkthrough(runs: AnyRun[], branch: Branch = UNTOLD): string {
     `## ${title}`,
     ...("section" in run ? [...(run.uncommitted ? [UNCOMMITTED] : []), run.section] : [section(run)]),
   ]);
-  return `${["# Walkthrough", ...OPENING.map((part) => part(titled, branch)), ...sections].join("\n\n")}\n`;
+  return withoutPrivate(`${["# Walkthrough", ...OPENING.map((part) => part(titled, branch)), ...sections].join("\n\n")}\n`);
 }
 
 function titles(runs: AnyRun[]): TitledRun[] {

@@ -4,25 +4,18 @@ import type { ConfiguredStores } from "./configured";
 import { buildStartingRecord, startFor } from "./starting-record";
 import type { Evidence, Expectation, Finding, Verdict } from "./expectations";
 import { judgementOf } from "./judge";
+import { LimitReached, type Limits, LIMITS, Meter, type Usage } from "./limits";
 import type { Scenario } from "./scenario";
 import { holdSession, type Players, type SessionEvent } from "./session";
 import { type Changes, changesBetween, type Snapshot, takeSnapshot } from "./snapshot";
 import { connectTo } from "./throwaway";
 
-/** What playing a scenario took. */
-export type Usage = {
-  /** In US dollars, or null if the coach didn't tell. */
-  cost: number | null;
-  /** How often the runner spoke, each time for the coach to do a turn. */
-  turns: number;
-  /** From starting the server to having checked the expectations. */
-  seconds: number;
-};
+export type { Usage } from "./limits";
 
 export type ScenarioRun = {
   scenario: Scenario;
   session: SessionEvent[];
-  /** What kept the scenario from being played to its end, or null. */
+  /** What kept the scenario from being played to its end, or null. A limit it reached, for one. */
   problem: string | null;
   /** What's different in the Athlete Record between the start of the session and its end. Null if the session never began, or it couldn't be read. */
   changes: Changes | null;
@@ -35,10 +28,14 @@ export type ScenarioRun = {
 export type RunOptions = Players & {
   /** The program that decides Conversation expectations. Only needed if a scenario has one. */
   judge?: string;
+  /** The model it's to use, if not its own choice. */
+  judgeModel?: string;
   /** The folder to make the throwaway stores in. */
   temporary: string;
   /** The stores to stay out of. */
   configured: ConfiguredStores[];
+  /** For each scenario. */
+  limits?: Limits;
   /** Called as each scenario begins, with a function that gives its run as far as it has got, for if it's cut off. */
   begun?: (soFar: () => ScenarioRun) => void;
 };
@@ -58,20 +55,18 @@ export async function acceptanceRun(scenarios: Scenario[], options: RunOptions):
   return runs;
 }
 
-async function runScenario(scenario: Scenario, { temporary, configured, judge, begun, ...players }: RunOptions): Promise<ScenarioRun> {
-  const started = performance.now();
+async function runScenario(scenario: Scenario, { temporary, configured, judge, judgeModel, limits = LIMITS, begun, ...players }: RunOptions): Promise<ScenarioRun> {
+  const meter = new Meter(limits);
   const session: SessionEvent[] = [];
   const findings: ScenarioRun["findings"] = [];
   let changes: Changes | null = null;
   const outcome = (problem: string | null): ScenarioRun => {
-    const usage: Usage = {
-      cost: null,
-      turns: session.filter(({ kind }) => kind === "runner").length,
-      seconds: (performance.now() - started) / 1000,
-    };
-    return { scenario, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage };
+    return { scenario, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage: meter.usage };
   };
-  begun?.(() => outcome("The run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here."));
+  begun?.(() => {
+    const run = outcome("The run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here.");
+    return { ...run, usage: { ...run.usage, atLeast: true } };
+  });
 
   const server = await startFor(scenario, { temporary, configured });
   try {
@@ -81,7 +76,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, b
     try {
       await buildStartingRecord(scenario, tools);
       before = await takeSnapshot(tools);
-      await server.obsidian.editDuring(scenario.edits, () => holdSession(scenario.brief, players, server, session));
+      await server.obsidian.editDuring(scenario.edits, () => holdSession(scenario.brief, players, server, meter, session));
     } catch (error) {
       problem = (error as Error).message;
     }
@@ -96,7 +91,20 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, b
     // Also after a session that broke off: what it left helps to see why.
     if (session.length > 0) {
       const folder = server.folder("judge");
-      const evidence: Evidence = { tools, session, judge: (question) => judgementOf(judge!, folder, question) };
+      const evidence: Evidence = {
+        tools,
+        session,
+        judge: async (question) => {
+          try {
+            meter.check();
+            return await judgementOf({ program: judge!, folder, model: judgeModel }, question, meter);
+          } catch (error) {
+            if (!(error instanceof LimitReached)) throw error;
+            problem ??= error.message;
+            throw new Error("couldn't answer within the scenario's limits");
+          }
+        },
+      };
       for (const expectation of scenario.expectations) {
         findings.push({ expectation, finding: await expectation.check(evidence) });
       }

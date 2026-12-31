@@ -23,7 +23,9 @@ const cell = (text: string): string => text.replace(/\s+/g, " ").replaceAll("|",
 
 /** Cost, turns and duration. A dash is for what isn't known. */
 const took = (usage: Usage | null): string[] =>
-  usage ? [usage.cost === null ? "–" : dollars(usage.cost), String(usage.turns), duration(usage.seconds)] : ["–", "–", "–"];
+  usage ? [usage.cost === null ? "–" : least(usage, dollars(usage.cost)), least(usage, String(usage.turns)), duration(usage.seconds)] : ["–", "–", "–"];
+
+const least = ({ atLeast }: Usage, amount: string): string => (atLeast ? `at least ${amount}` : amount);
 
 const dollars = (cost: number): string => (cost > 0 && cost < 0.01 ? "under $0.01" : `$${cost.toFixed(2)}`);
 
