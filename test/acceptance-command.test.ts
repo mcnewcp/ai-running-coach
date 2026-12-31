@@ -106,13 +106,51 @@ describe("npm run acceptance", () => {
     expect(code).toBe(2);
   });
 
-  it("removes its stores when it's cut off", async () => {
-    const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("exec sleep 60") })]);
-    // The coach's folder is there once the session has begun.
-    await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/coach"))).toBe(true), 15_000);
-    child.kill("SIGTERM");
-    expect((await ended).code).toBe(143);
+  /** Starts a run whose coach never ends its turn, and returns once it's at it, with a function that says whether it still is. */
+  async function underway(args = [TRACER]) {
+    const pid = join(folder, "pid");
+    const run = start([...args, ...withStandIns({ ...replaying(recording), coach: shell(`echo $$ > "${pid}.part"; mv "${pid}.part" "${pid}"; exec sleep 60`) })]);
+    await vi.waitFor(() => expect(existsSync(pid)).toBe(true), 15_000);
+    const coachRuns = () => {
+      try {
+        return process.kill(Number(readFileSync(pid, "utf8")), 0);
+      } catch {
+        return false;
+      }
+    };
+    return { ...run, coachRuns };
+  }
+
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+  ] as const)("stops the coach and removes its stores when it's cut off by %s", async (signal, exitCode) => {
+    const { child, ended, coachRuns } = await underway();
+    child.kill(signal);
+    expect((await ended).code).toBe(exitCode);
+    await vi.waitFor(() => expect(coachRuns()).toBe(false));
     expect(leftIn(temporary)).toEqual([]);
+  });
+
+  it("does so too when it can't write the Walkthrough, and says that it can't", async () => {
+    const { child, ended, coachRuns } = await underway();
+    mkdirSync(walkthrough, { recursive: true });
+    child.kill("SIGTERM");
+    const { code, output } = await ended;
+    expect(output).toContain("The Walkthrough couldn't be written");
+    expect(code).toBe(143);
+    await vi.waitFor(() => expect(coachRuns()).toBe(false));
+    expect(leftIn(temporary)).toEqual([]);
+  });
+
+  it("plays nothing if the Walkthrough can't be written where it's to go", async () => {
+    mkdirSync(walkthrough, { recursive: true });
+    const { code, output } = await start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell(`touch "${join(folder, "played")}"`) })]).ended;
+    expect(output).toContain(`The Walkthrough can't be written to ${walkthrough}`);
+    expect(code).toBe(1);
+    expect(existsSync(join(folder, "played"))).toBe(false);
+    expect(existsSync(join(checkout.folder, ".git/acceptance-runs"))).toBe(false);
   });
 });
 
@@ -166,6 +204,21 @@ describe("the runs on the branch's commit", () => {
     const editing = shell(`echo Edited > "${join(checkout.folder, "notes.txt")}"; exec "${coach}"`);
     await start([TRACER, ...withStandIns({ coach: editing, runner })]).ended;
     expect(rows()).toEqual(["A Run reported with its Shoe: ✅ Passed ⚠️ not on the commit alone"]);
+  });
+
+  it("are all marked if the files had changes when they were read, though those were gone by the time the later ones were played", async () => {
+    const file = `acceptance/scenarios/${TRACER}.yaml`;
+    checkout.write("acceptance/scenarios/zz-another.yaml", readFileSync(join(REPO, file), "utf8").replace("A Run reported", "A Run once more reported"));
+    checkout.commit();
+    checkout.write("acceptance/scenarios/zz-another.yaml", `${readFileSync(join(checkout.folder, "acceptance/scenarios/zz-another.yaml"), "utf8")}# Loosened\n`);
+    const { coach, runner } = replaying(recording);
+    const reverting = shell(`git -C "${checkout.folder}" checkout --quiet -- acceptance; exec "${coach}"`);
+    await start([TRACER, "zz-another", ...withStandIns({ coach: reverting, runner })]).ended;
+    expect(checkout.git("status", "--porcelain")).toBe("");
+    expect(rows()).toEqual([
+      "A Run reported with its Shoe: ✅ Passed ⚠️ not on the commit alone",
+      "A Run once more reported with its Shoe: ✅ Passed ⚠️ not on the commit alone",
+    ]);
   });
 
   it("include one that was cut off", async () => {

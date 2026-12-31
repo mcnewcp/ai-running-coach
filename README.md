@@ -310,7 +310,7 @@ The Walkthrough has every run made on the commit that's checked out, not only th
 
 - **A rerun is a new run**, beside the earlier ones of its scenario: "run 1 of 2", "run 2 of 2".
 - **A new commit starts afresh.** Earlier commits' runs stay on disk but aren't shown.
-- **A run on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the run began or when it ended. It's under the commit that was checked out, but it doesn't speak for it.
+- **A run on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the command started, when the run began or when it ended. The scenario files are read once, at the start, so every run of a command that started with changes is marked. It's under the commit that was checked out, but it doesn't speak for it.
 - **A run that was cut off is kept too**, as failed, with the session as far as the last finished turn. If it was killed outright, only that it began is kept.
 
 They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse --git-common-dir`), a file per scenario played. So they're never committed, all worktrees share them, and they outlast a worktree. Another clone has its own. Without a commit they're marked and go to `no-commit/`, which is in `.scratch/acceptance/runs/` if there's no git repo either. Deleting a commit's folder forgets its runs.

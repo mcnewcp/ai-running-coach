@@ -27,20 +27,25 @@ export type KeptRuns = {
   all(): KeptRun[];
 };
 
-/** The runs made on the commit that's checked out in `checkout`, in this worktree or another. */
+/**
+ * The runs made on the commit that's checked out in `checkout`, in this
+ * worktree or another. Call it before reading anything that's played: a run
+ * that's begun later is marked if the checkout had changes by now.
+ */
 export function keptRuns(checkout: string): KeptRuns {
   const commit = commitOf(checkout);
   // Outside the tracked files, shared by the worktrees, and still there when one of them is removed.
   const shared = git(checkout, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?.trim();
   const folder = join(shared ? join(shared, "acceptance-runs") : join(checkout, ".scratch/acceptance/runs"), commit ?? "no-commit");
   const asCommitted = () => commit !== null && commitOf(checkout) === commit && git(checkout, ["status", "--porcelain", "--untracked-files=normal"]) === "";
+  const committedAtFirst = asCommitted();
 
   return {
     commit,
     begin(begun) {
       mkdirSync(folder, { recursive: true });
       const file = join(folder, `${new Date().toISOString().replaceAll(":", "-")}-${randomUUID()}.json`);
-      const committed = asCommitted();
+      const committed = committedAtFirst && asCommitted();
       const keep = (run: ScenarioRun, usage: KeptRun["usage"], uncommitted: boolean) => {
         const { id, name } = run.scenario;
         const kept: KeptRun = { scenario: { id, name }, verdict: run.verdict, usage, uncommitted, section: section(run) };
