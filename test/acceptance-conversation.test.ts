@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
+import { quotedIn } from "../acceptance/expectations/quote";
 import { acceptanceRun } from "../acceptance/run";
 import { readScenarios, type Scenario } from "../acceptance/scenario";
 import { walkthrough } from "../acceptance/walkthrough";
@@ -131,6 +132,16 @@ describe("a judged verdict", () => {
   });
 });
 
+it.each([
+  ["a sign", "It was -5 C out, or −6 with the wind.", ["5 C out", "6 with the wind"], ["-5 C out"]],
+  ["a point it starts with", "Add .5 mi. Done.5 miles is all... 6 mi.", ["5 mi. Done"], [".5 mi.", "5 miles is all", "6 mi."]],
+  ["emphasis inside it", "A cap of **22**.5 mi, *well*-earned.", ["A cap of **22", "cap of **22**", ".5 mi", "earned."], ["**22**.5 mi", "A cap"]],
+  ["another hyphen", "A well\u2010earned rest.", ["A well", "earned rest."], ["well\u2010earned rest."]],
+])("a quote doesn't cut a word or a number that has %s", (_, message, cutting, whole) => {
+  for (const quote of cutting) expect(quotedIn([message], quote), quote).toEqual([]);
+  for (const quote of whole) expect(quotedIn([message], quote), quote).toEqual([0]);
+});
+
 describe("the judge", () => {
   it("is given the statement and the conversation, without the tool calls, and nothing else", async () => {
     const heard = join(temporaryFolder("heard"), "question");
@@ -170,7 +181,7 @@ describe("the judge", () => {
   });
 
   it("is asked for before anything is played, if a scenario needs one", async () => {
-    await expect(run(expecting(noRun, { conversation: ASKED }))).rejects.toThrow(/Give --judge.* have some: longer\./);
+    await expect(run(expecting(noRun, { conversation: ASKED }))).rejects.toThrow(/Give --judge.* need it: longer\./);
   });
 });
 

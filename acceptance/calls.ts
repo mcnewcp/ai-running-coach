@@ -24,11 +24,26 @@ export function serverCalls(session: SessionEvent[]): ServerCall[] {
   return calls;
 }
 
-/** The calls a line each, with their numbers, under the runner's message that the coach was answering. */
-export const callsByMessage = (calls: ServerCall[]): string =>
-  calls
-    .flatMap(({ call, number, turn }, index) => [...(calls[index - 1]?.turn === turn ? [] : [`After the runner's message ${turn}:`]), `${number}. ${callLine(call)}`])
-    .join("\n");
+/**
+ * The calls of the server's tools a line each, with their numbers, under the
+ * runner's message that the coach was answering. With `others`, which of
+ * the session's own tools it used is there too, without a number.
+ */
+export function callsByMessage(session: SessionEvent[], { others = false } = {}): string {
+  const numbers = new Map(serverCalls(session).map(({ call, number }) => [call, number]));
+  const lines: string[] = [];
+  let message = 0;
+  let headed = 0;
+  for (const event of session) {
+    if (event.kind === "runner") message++;
+    if (event.kind !== "call" || !(event.ofServer || others)) continue;
+    if (headed !== message) lines.push(`After the runner's message ${message}:`);
+    headed = message;
+    // What the session's own tools were given can name places on the machine, and the Walkthrough is public.
+    lines.push(event.ofServer ? `${numbers.get(event)}. ${callLine(event)}` : `   ${event.tool} (the session's own)`);
+  }
+  return lines.join("\n");
+}
 
 /** The longest text to show of an argument. A document's whole text would hide the calls around it. */
 const LONGEST = 120;

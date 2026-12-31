@@ -78,12 +78,21 @@ export class Meter {
   }
 
   get usage(): Usage {
+    return this.#usage(this.#atLeast);
+  }
+
+  /** The same for a scenario that's cut off here: what the program that's at it takes isn't in it. */
+  get usageSoFar(): Usage {
+    return this.#usage(true);
+  }
+
+  #usage(atLeast: boolean): Usage {
     const cost = this.#coach + this.#others;
     return {
-      cost: this.#atLeast && cost === 0 ? null : cost,
+      cost: atLeast && cost === 0 ? null : cost,
       turns: this.#turns,
       seconds: (performance.now() - this.#started) / 1000,
-      ...(this.#atLeast && { atLeast: true }),
+      ...(atLeast && { atLeast }),
       models: { ...this.#models },
     };
   }

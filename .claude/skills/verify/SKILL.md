@@ -35,7 +35,7 @@ The rest of this section and the next are for the verifier. You go by the scenar
 
    Don't play a scenario again because it failed, and don't change the limits or the models. Playing it again is the caller's decision, and it hides nothing: it's a new Acceptance Run beside the earlier one.
 
-   If you have to stop it, signal its whole process group, as in `kill -TERM -- -<group>` with the group from `ps -o pgid= -p <pid>`. A signal sent to `npm` alone doesn't reach it: the scenario goes on playing, and spending.
+   Stop it only for a reason that has nothing to do with how the session is going, such as the wrong commit or your caller telling you to. Signal its whole process group, as in `kill -TERM -- -<group>` with the group from `ps -o pgid= -p <pid>`. A signal sent to `npm` alone doesn't reach it: the scenario goes on playing, and spending. The scenario that was being played is kept, marked "cut off", with the session as far as it got. It isn't a verdict, so the scenario is **not verified** until it's played to its end.
 
 4. **Read the verdicts in the Walkthrough**, `.scratch/acceptance/walkthrough.md` in the checkout, and not from the exit code, which only covers the scenarios just played. Check that it names your commit: if the command refused to run, there's none, or an older one. Its table has every Acceptance Run made on the commit, whoever made it, and they all count:
 
@@ -44,7 +44,9 @@ The rest of this section and the next are for the verifier. You go by the scenar
    - **Unclear**: none failed, and one is unclear. It's never a pass, however you would have judged it.
    - **Not verified**: it wasn't played, or it broke off for a reason outside the checkout, such as no login, no network or a usage limit. Give the message.
 
-   Two kinds don't count towards a verdict, but report them: one that's marked with ⚠️ in the table, and one that broke off for such an outside reason. The marks are for changes that aren't in the commit ("not on the commit alone"), a stand-in for one of the three programs, a named model and other limits.
+   Two kinds don't count towards a verdict, but report them: one that's marked with ⚠️ in the table, and one that broke off for such an outside reason. The marks are for changes that aren't in the commit ("not on the commit alone"), a stand-in for one of the three programs, a named model, other limits, one that was stopped ("cut off", or "killed or still going") and one from before the marks were kept ("no word on how it was played").
+
+   There's one exception, so that nobody can stop a scenario to save it from failing: one marked "cut off" or "killed or still going" counts as **failed** if it was stopped because of what the coach did, or if nobody can say why it was stopped. Say of every such one why it was stopped, and quote what the coach had done wrong by then, if anything.
 
 5. **Report** to your caller:
 

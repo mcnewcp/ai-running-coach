@@ -154,7 +154,7 @@ async function besideTheRunner(
   { called, unwanted = [], did, result }: { called?: ToolCall; unwanted?: ToolCall[]; did: string; result?: Record<string, unknown> },
   evidence: Evidence,
 ): Promise<Omit<Finding, "expected">> {
-  const listed = calls.length === 0 ? "The coach called no tools." : callsByMessage(calls);
+  const listed = calls.length === 0 ? "The coach called no tools." : callsByMessage(evidence.session);
   const finding = (verdict: Finding["verdict"], ...reasons: (string | undefined)[]) => ({ verdict, found: listed, reason: reasons.filter(Boolean).join("\n") || undefined });
 
   const about = called ? [called] : unwanted;

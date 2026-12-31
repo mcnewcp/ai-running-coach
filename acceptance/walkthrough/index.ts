@@ -1,5 +1,5 @@
-// The Walkthrough: one markdown document about an Acceptance Run, for the
-// owner. Each part of it is a module of its own, listed here in the order
+// The Walkthrough: one markdown document about the Acceptance Runs made on a
+// commit, for the owner. Each part of it is a module of its own, listed here in the order
 // they appear.
 import type { ScenarioChanges } from "../changes";
 import type { KeptRun } from "../kept";

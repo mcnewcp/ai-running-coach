@@ -24,7 +24,8 @@ const USAGE = `Usage: npm run acceptance -- [<scenario>…] --coach <program> --
   <scenario>             the name of a file in acceptance/scenarios/, without .yaml. All of them if none is given
   --coach <program>      the program that plays the coach
   --runner <program>     the program that plays the runner
-  --judge <program>      the program that decides Conversation expectations. Needed if a scenario has any
+  --judge <program>      the program that decides what code can't. Needed if a scenario has a "conversation" or "judged"
+                         expectation, or one with "before the runner"
   --walkthrough <file>   where to write the Walkthrough, if not to .scratch/acceptance/walkthrough.md
   --coach-model <model>  the model for the coach. If not given, the coach program's own choice
   --runner-model <model> the same for the runner

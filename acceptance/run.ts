@@ -1,5 +1,5 @@
-// An Acceptance Run: each scenario played out once, against a server of its
-// own, and what came of it.
+// Plays Acceptance Scenarios. Each one played is an Acceptance Run, against a
+// server of its own, and this is what comes of it.
 import type { ConfiguredStores } from "./configured";
 import { buildStartingRecord, startFor } from "./starting-record";
 import type { Evidence, Expectation, Finding, Verdict } from "./expectations";
@@ -16,6 +16,8 @@ export type { Usage } from "./limits";
 export type ScenarioRun = {
   scenario: Scenario;
   setup: Setup;
+  /** That it was ended from outside before its end, if it was: the mark that the table has for it. */
+  ended?: string;
   session: SessionEvent[];
   /** What kept the scenario from being played to its end, or null. A limit it reached, for one. */
   problem: string | null;
@@ -28,7 +30,7 @@ export type ScenarioRun = {
 };
 
 export type RunOptions = Players & {
-  /** The program that decides Conversation expectations. Only needed if a scenario has one. */
+  /** The program that decides what code can't. Only needed if a scenario has an expectation of that sort. */
   judge?: string;
   /** The model it's to use, if not its own choice. */
   judgeModel?: string;
@@ -46,7 +48,7 @@ export type RunOptions = Players & {
 export function requireJudge(scenarios: Scenario[], judge: string | undefined): void {
   const judged = scenarios.filter(({ expectations }) => expectations.some(({ judged }) => judged));
   if (judged.length > 0 && !judge) {
-    throw new Error(`Give --judge, the program that decides Conversation expectations. These scenarios have some: ${judged.map(({ id }) => id).join(", ")}.`);
+    throw new Error(`Give --judge, the program that decides what code can't. These scenarios need it: ${judged.map(({ id }) => id).join(", ")}.`);
   }
 }
 
@@ -75,7 +77,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, j
   };
   begun?.(() => {
     const run = outcome("The Acceptance Run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here.");
-    return { ...run, usage: { ...run.usage, atLeast: true } };
+    return { ...run, ended: "cut off", usage: meter.usageSoFar };
   });
 
   const server = await startFor(scenario, { temporary, configured });

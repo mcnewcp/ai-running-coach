@@ -12,13 +12,24 @@ export function quotedIn(messages: string[], quote: string): number[] {
 
 const oneSpaced = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Words and numbers, with the marks inside them: "22.5", "18:30", "20–24", "can't", "well-earned". */
-const WHOLE = /(?:[\p{L}\p{M}\p{N}]|(?<=\p{N})[.,:/–](?=\p{N})|(?<=[\p{L}\p{M}\p{N}])['’\-‑](?=[\p{L}\p{N}]))+/gu;
+/**
+ * Words and numbers, with the marks inside them: "22.5", "18:30", "20–24",
+ * "can't", "well-earned". A number has the sign and the point it starts with,
+ * as in "-5" and ".5".
+ */
+const WHOLE =
+  /(?:(?<![\p{L}\p{M}\p{N}])[-−‐‑–](?=\.?\p{N})|(?<![\p{L}\p{M}\p{N}.])\.(?=\p{N}))*(?:[\p{L}\p{M}\p{N}]|(?<=\p{N})[.,:/–](?=\p{N})|(?<=[\p{L}\p{M}\p{N}])['’\-‐‑](?=[\p{L}\p{N}]))+/gu;
+
+/** Markdown's emphasis, which can end inside a word or a number, as in "**22**.5". */
+const EMPHASIS = /[*_~`]/g;
 
 /** Whether `quote` is somewhere in `message` without cutting a word or a number in two. */
 function hasWhole(message: string, quote: string): boolean {
-  const wholes = [...message.matchAll(WHOLE)].map(({ 0: whole, index }) => ({ from: index, to: index + whole.length }));
-  const cuts = (at: number) => wholes.some(({ from, to }) => from < at && at < to);
+  const wholes = [...message.replace(EMPHASIS, "").matchAll(WHOLE)].map(({ 0: whole, index }) => ({ from: index, to: index + whole.length }));
+  const cuts = (at: number) => {
+    const place = message.slice(0, at).replace(EMPHASIS, "").length;
+    return wholes.some(({ from, to }) => from < place && place < to);
+  };
   for (let at = message.indexOf(quote); at >= 0; at = message.indexOf(quote, at + 1)) {
     if (!cuts(at) && !cuts(at + quote.length)) return true;
   }

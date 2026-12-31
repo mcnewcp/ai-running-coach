@@ -1,8 +1,9 @@
-// What a scenario was played with. Only a run with the real coach, runner and
-// judge and the usual limits is what `verify` means by one that passed.
+// What a scenario was played with. Only an Acceptance Run with the real coach,
+// runner and judge and the usual limits is what `verify` means by one that passed.
 import { realpathSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { type Limits, LIMITS } from "./limits";
+import type { ScenarioRun } from "./run";
 import type { Spoken } from "./session";
 
 const CHECKOUT = resolve(import.meta.dirname, "..");
@@ -42,7 +43,10 @@ function real(program: string): string {
   }
 }
 
-/** What's out of the ordinary, a few words each. Empty for a run that can be taken as it is. */
+/** What marks an Acceptance Run in the table, a few words each. Empty for one that can be taken as it is. */
+export const marks = ({ ended, setup }: ScenarioRun): string[] => [...(ended ? [ended] : []), ...oddities(setup)];
+
+/** What's out of the ordinary in how it was played. */
 export function oddities({ players, limits }: Setup): string[] {
   const those = (what: (played: Played) => boolean) => (Object.entries(players) as [Player, Played][]).filter(([, played]) => what(played)).map(([player]) => player);
   const standIns = those(({ real }) => !real);

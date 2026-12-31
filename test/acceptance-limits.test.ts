@@ -56,6 +56,16 @@ describe("what a scenario takes", () => {
     expect((await run({ coach: endingWith({ subtype: "success", is_error: false, total_cost_usd: 0.4 }) })).usage).toMatchObject({ cost: expect.closeTo(0.43), turns: 2, atLeast: true });
   });
 
+  it("counts what the coach said around a line that isn't JSON, which still ends the scenario", async () => {
+    const init = { type: "system", subtype: "init", model: "claude-some-model" };
+    const call = { type: "assistant", message: { content: [{ type: "tool_use", id: "1", name: "mcp__ai-running-coach__today", input: {} }] } };
+    const end = { type: "result", subtype: "success", is_error: false, num_turns: 2, total_cost_usd: 0.4 };
+    const outcome = await run({ coach: printing(init, `echo 'Warning: something'\necho '${JSON.stringify(call)}'\necho '${JSON.stringify(end)}'`) });
+    expect(outcome.problem).toBe("The session broke off: the coach printed a line that isn't JSON.");
+    expect(outcome.usage).toEqual({ cost: expect.closeTo(0.41), turns: 2, seconds: expect.any(Number), models: { coach: "claude-some-model" } });
+    expect(outcome.session.at(-1)).toMatchObject({ kind: "call", tool: "today" });
+  });
+
   it.each([
     ["didn't say what an answer cost", { says: "Hi!" }, "", { cost: null, atLeast: true }],
     ["said it, but ended with an error", { says: "Hi!", dollars: 0.25 }, "exit 3", { cost: 0.25 }],

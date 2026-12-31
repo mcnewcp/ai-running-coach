@@ -57,7 +57,7 @@ export async function coachTurn({ program, folder, server, session, turn, messag
   };
   const { code, output, cutOff } = await runProgram(program, { folder, input: message, env, milliseconds: left.milliseconds });
   const before = events.length;
-  const { end, model: said } = record(cutOff ? wholeLines(output) : output, events);
+  const { end, model: said, broken } = record(cutOff ? wholeLines(output) : output, events);
   meter.addModel("coach", said);
   const calls = events.slice(before).filter(({ kind }) => kind === "call").length;
   meter.addCoach({ turns: end?.num_turns, sessionDollars: end?.total_cost_usd }, calls);
@@ -68,6 +68,7 @@ export async function coachTurn({ program, folder, server, session, turn, messag
   if (end && (end.is_error || end.subtype !== "success")) {
     throw new Error(`ended its turn with an error (${end.subtype})${end.result ? `: ${end.result}` : ""}`);
   }
+  if (broken) throw new Error("printed a line that isn't JSON");
   if (code !== 0) throw new Error(`ended with exit code ${code}`);
   if (!end) throw new Error("ended without saying that its turn was over");
 }
@@ -75,13 +76,19 @@ export async function coachTurn({ program, folder, server, session, turn, messag
 /** What was printed without the last line, if it was cut off in the middle of it. */
 const wholeLines = (output: string) => output.slice(0, output.lastIndexOf("\n") + 1);
 
-/** Adds what the printed lines say the coach did to `events`, and returns the line that ended the turn and the model it named. */
-function record(output: string, events: SessionEvent[]): { end?: z.infer<typeof result>; model?: string } {
+/**
+ * Adds what the printed lines say the coach did to `events`, and returns the
+ * line that ended the turn, the model it named, and whether any line was
+ * `broken`. The others count all the same: what they say was spent, was.
+ */
+function record(output: string, events: SessionEvent[]): { end?: z.infer<typeof result>; model?: string; broken: boolean } {
   const calls = new Map<string, SessionEvent & { kind: "call" }>();
   let end: z.infer<typeof result> | undefined;
   let model: string | undefined;
+  let broken = false;
   for (const line of output.split("\n").filter((line) => line.trim() !== "")) {
     const printed = readLine(line);
+    if (printed === undefined) broken = true;
     end = result.safeParse(printed).data ?? end;
     model = init.safeParse(printed).data?.model ?? model;
     const { type: from, message: { content: all = [] } = {} } = message.safeParse(printed).data ?? {};
@@ -102,14 +109,15 @@ function record(output: string, events: SessionEvent[]): { end?: z.infer<typeof 
       }
     }
   }
-  return { end, model };
+  return { end, model, broken };
 }
 
+/** What the line says, or undefined if it isn't JSON. */
 function readLine(line: string): unknown {
   try {
     return JSON.parse(line);
   } catch {
-    throw new Error("printed a line that isn't JSON");
+    return undefined;
   }
 }
 

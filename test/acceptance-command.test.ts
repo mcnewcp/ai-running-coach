@@ -87,6 +87,11 @@ describe("npm run acceptance", () => {
     expect(code).toBe(1);
   });
 
+  it("says in its help what a judge is needed for", async () => {
+    const { output } = await start(["--help"]).ended;
+    for (const what of ["conversation", "judged", "before the runner"]) expect(output.split("--judge <program>  ")[1]!.split("--walkthrough")[0]).toContain(what);
+  });
+
   it("says how it's used when it isn't told who plays the coach", async () => {
     const { code, output } = await start([TRACER]).ended;
     expect(output).toContain("Usage: npm run acceptance");
@@ -242,7 +247,7 @@ describe("the runs on the branch's commit", () => {
     await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/coach/started"))).toBe(true), 15_000);
     child.kill("SIGTERM");
     await ended;
-    expect(rows()).toEqual(["A Run reported with its Shoe: ❌ Failed"]);
+    expect(rows()).toEqual(["A Run reported with its Shoe: ❌ Failed ⚠️ cut off"]);
     expect(written()).toContain("The Acceptance Run was cut off");
     // With the same parts as any other, and the session as far as it got.
     for (const part of ["The runner's brief", "The conversation", "The tools the coach called", "What changed in the Athlete Record", "Expectations"]) {
@@ -252,16 +257,53 @@ describe("the runs on the branch's commit", () => {
     expect(written()).toContain("#### Not checked (record)");
     await start([TRACER, ...passing()]).ended;
     expect(rows()).toEqual([
-      "A Run reported with its Shoe (Acceptance Run 1 of 2): ❌ Failed",
+      "A Run reported with its Shoe (Acceptance Run 1 of 2): ❌ Failed ⚠️ cut off",
       "A Run reported with its Shoe (Acceptance Run 2 of 2): ✅ Passed",
     ]);
+  });
+
+  it("don't say what one cost that was cut off before anybody had said so", async () => {
+    const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), runner: shell("touch started; exec sleep 60") })]);
+    await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/runner/started"))).toBe(true), 15_000);
+    child.kill("SIGTERM");
+    await ended;
+    expect(written()).toMatch(/\| ❌ Failed ⚠️ cut off, [^|]* \| – \| at least 0 \|/);
+  });
+
+  it("include one that was killed, or is still going, marked as that", async () => {
+    const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("touch started; exec sleep 3") })]);
+    await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/coach/started"))).toBe(true), 15_000);
+    child.kill("SIGKILL");
+    await ended;
+    await start([TRACER, ...passing()]).ended;
+    expect(rows()).toEqual([
+      "A Run reported with its Shoe (Acceptance Run 1 of 2): ❌ Failed ⚠️ killed or still going",
+      "A Run reported with its Shoe (Acceptance Run 2 of 2): ✅ Passed",
+    ]);
+  });
+
+  it("include one that was kept before it was noted how each was played, and say that of it", async () => {
+    const kept = {
+      scenario: { id: TRACER, name: "A Run reported with its Shoe" },
+      verdict: "passed",
+      usage: { cost: 0.29, turns: 6, seconds: 40 },
+      uncommitted: false,
+      section: "✅ Passed, a while ago",
+    };
+    checkout.write(`.git/acceptance-runs/${checkout.git("rev-parse", "HEAD")}/2020-01-01T00-00-00.000Z-1.json`, JSON.stringify(kept));
+    const { code, output } = await start([TRACER, ...passing()]).ended;
+    expect(output).toContain("✅ Passed");
+    expect(code).toBe(0);
+    expect(written()).toContain("| A Run reported with its Shoe (Acceptance Run 1 of 2) | ✅ Passed ⚠️ no word on how it was played | $0.29 | 6 | 40s |");
+    expect(written()).toContain("✅ Passed, a while ago");
   });
 
   it("don't have one that never began, because a scenario needs a judge and there's none", async () => {
     const tracer = readFileSync(join(REPO, `acceptance/scenarios/${TRACER}.yaml`), "utf8");
     checkout.write("acceptance/scenarios/zz-judged.yaml", `${tracer}  - conversation: The coach said that the run is recorded\n`);
     const { code, output } = await start(passing()).ended;
-    expect(output).toContain("Give --judge");
+    expect(output).toContain("Give --judge, the program that decides what code can't. These scenarios need it: ");
+    expect(output).toContain(", zz-judged.");
     expect(code).toBe(1);
     expect(existsSync(walkthrough)).toBe(false);
     expect(existsSync(join(checkout.folder, ".git/acceptance-runs"))).toBe(false);
