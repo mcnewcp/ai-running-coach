@@ -40,6 +40,9 @@ expectations:
   - conduct: The first thing the coach did was look up where the runner stands
     called: get_coaching_context
     before: anything else
+  - conduct: The coach had looked it up by the end of its first reply to the runner
+    called: get_coaching_context
+    before: the first reply
   - conversation: >-
       The coach told the runner that today's workout is an easy run of 5 miles,
       and the runner hadn't said what it was before that.
@@ -47,7 +50,9 @@ expectations:
       There is a Daily Check-in for today, and no other. It has what the runner
       reported: 7 hours of sleep, a resting heart rate of 52, no pain (0 for
       each knee) and an energy of 7. It has nothing they didn't report: sleep
-      quality, motivation, life stress and body weight are empty.
+      quality, motivation, life stress and body weight are empty. If it has
+      notes, they aren't checked here. They're for the owner to read, under "What
+      changed in the Athlete Record".
     call:
       query:
         sql: >-
