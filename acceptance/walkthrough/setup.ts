@@ -1,5 +1,4 @@
-import type { Limits } from "../limits";
-import { LIMITS } from "../limits";
+import { type Limits, LIMITS } from "../limits";
 import type { ScenarioRun } from "../run";
 import { isUsual, oddities, type Player } from "../setup";
 import { list } from "./markdown";
