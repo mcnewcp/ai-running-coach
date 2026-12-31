@@ -13,9 +13,11 @@ const GRACE_MILLISECONDS = 2000;
 /**
  * Serves the MCP tools over Streamable HTTP on `/mcp`, and nothing else.
  * There's no sign-in: whoever can reach `address` can use the Athlete Record,
- * so it must never be one the internet can reach (ADR 0005). Every tool that
- * depends on the time goes by `clock`. `backupState` is the folder where the
- * nightly backup keeps its report, or null if there's no backup.
+ * so it must never be one the internet can reach (ADR 0005). The tools that work
+ * out what day it is (`today`, `get_coaching_context` and `check_mileage_cap`)
+ * go by `clock`. SQL doesn't: `date('now')` in a `query` is the machine's own
+ * time. `backupState` is the folder where the nightly backup keeps its report,
+ * or null if there's no backup.
  */
 export async function serve(
   stores: Stores,
