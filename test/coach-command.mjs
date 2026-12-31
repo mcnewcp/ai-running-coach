@@ -25,6 +25,11 @@ for (const [index, step] of turn.coach.entries()) {
     continue;
   }
   const id = `toolu_${process.env.ACCEPTANCE_TURN}_${index}`;
+  if ("uses" in step) {
+    assistant({ type: "tool_use", id, name: step.uses, input: step.with ?? {} });
+    print({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Done." }] } });
+    continue;
+  }
   const args = { ...step.with };
   if (args.expected_version === "<as last seen>") args.expected_version = seen.get(args.path);
   assistant({ type: "tool_use", id, name: `mcp__ai-running-coach__${step.calls}`, input: args });

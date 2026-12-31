@@ -40,13 +40,17 @@ export type Kind = { name: string; schema: z.ZodType<Expectation> };
 /**
  * Defines a kind of expectation. A scenario writes one as an entry with the
  * kind's name and the statement, and `fields` beside it to check it by.
+ * `problemWith` says what's wrong with fields that don't go together.
  * `judged` is for a kind that asks the judge.
  */
 export function defineKind<Fields extends z.ZodRawShape>(
   name: string,
   fields: Fields,
   check: (fields: z.infer<z.ZodObject<Fields>>, evidence: Evidence, statement: string) => Promise<Finding>,
-  { judged = false }: { judged?: boolean } = {},
+  {
+    judged = false,
+    problemWith = () => undefined,
+  }: { judged?: boolean; problemWith?: (fields: z.infer<z.ZodObject<Fields>>) => string | undefined } = {},
 ): Kind {
   const statement = z.strictObject({ [name]: z.string().trim().min(1) });
   const own = z.strictObject(fields);
@@ -58,6 +62,11 @@ export function defineKind<Fields extends z.ZodRawShape>(
       context.addIssue({ code: "custom", message: issue.message, path: issue.path });
     }
     if (!stated.success || !read.success) return z.NEVER;
+    const problem = problemWith(read.data);
+    if (problem !== undefined) {
+      context.addIssue(problem);
+      return z.NEVER;
+    }
     const words = String(stated.data[name]);
     return { kind: name, statement: words, judged, check: (evidence) => check(read.data, evidence, words) };
   });

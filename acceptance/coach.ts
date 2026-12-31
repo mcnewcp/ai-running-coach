@@ -51,7 +51,8 @@ function record(output: string, events: SessionEvent[]): z.infer<typeof result> 
       const { data } = block.safeParse(content);
       if (data?.type === "text") events.push({ kind: "coach", text: data.text });
       if (data?.type === "tool_use") {
-        const call = { kind: "call" as const, tool: data.name.replace(OURS, ""), args: data.input, result: null };
+        const ofServer = data.name.startsWith(OURS);
+        const call = { kind: "call" as const, ofServer, tool: ofServer ? data.name.slice(OURS.length) : data.name, args: data.input, result: null };
         calls.set(data.id, call);
         events.push(call);
       }
