@@ -242,7 +242,9 @@ The tests show that the tools work. An **Acceptance Run** shows that a coaching 
 npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--walkthrough <file>]
 ```
 
-Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. The command exits 0 if every scenario passed, 2 if the command line is wrong, and 1 for anything else.
+Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. The command exits 0 if every scenario it just played passed, 2 if the command line is wrong, and 1 for anything else.
+
+**The Walkthrough opens with the scenario files that changed** since the branch left `main`, each with its diff, so that a test can't be loosened unseen. That's scenarios and starting points, added, changed or removed, committed or not. It compares with the merge base of `origin/main`, or of the local `main` if there's no such branch. If there's nothing to compare with, it says that it can't be told. Then comes a table of the runs with their verdict, cost, turns and duration, and then a section per run.
 
 **A scenario** is one YAML file in [`acceptance/scenarios/`](acceptance/scenarios/), to be read without knowing the code. [`run-with-its-shoe.yaml`](acceptance/scenarios/run-with-its-shoe.yaml) is an example. All of it is synthetic. It has:
 
@@ -253,6 +255,17 @@ Name a scenario by its file, without `.yaml`, or none to play them all. The Walk
 - `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by. `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
 
 **Each scenario gets a server of its own**, started in the run's process on an empty database and documents folder in the temporary folder. They're removed when the scenario is over, or when the run is cut off. The run refuses to make them in the documents folder or the database's folder that the environment, the checkout's `.env` or the installed service's configuration names, and it takes no server but the one it started.
+
+#### Every run is kept
+
+The Walkthrough has every run made on the commit that's checked out, not only the last. Nothing is retried by itself, and nothing you retry is hidden:
+
+- **A rerun is a new run**, beside the earlier ones of its scenario: "run 1 of 2", "run 2 of 2".
+- **A new commit starts afresh.** Earlier commits' runs stay on disk but aren't shown.
+- **A run on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the run began or when it ended. It's under the commit that was checked out, but it doesn't speak for it.
+- **A run that was cut off is kept too**, as failed.
+
+They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse --git-common-dir`), a file per scenario played. So they're never committed, all worktrees share them, and they outlast a worktree. Another clone has its own. Without a commit they're marked and go to `no-commit/`, which is in `.scratch/acceptance/runs/` if there's no git repo either. Deleting a commit's folder forgets its runs.
 
 #### The coach and the runner are programs
 
@@ -265,7 +278,8 @@ If one of them fails, the scenario fails, and the Walkthrough shows how far it g
 
 #### The code
 
-- [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command.
+- [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command. What a run took (cost, turns and duration) is the `usage` of its `ScenarioRun`.
+- [`kept.ts`](acceptance/kept.ts) keeps the runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
 - [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`.
 - [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.
 

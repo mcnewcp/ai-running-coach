@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import { acceptanceRun, type RunOptions } from "../acceptance/run";
+import { acceptanceRun, type RunOptions, type ScenarioRun } from "../acceptance/run";
 import { readScenarios, type Scenario } from "../acceptance/scenario";
 import { walkthrough } from "../acceptance/walkthrough";
 import { replaying, shell, type Turn } from "./stand-ins";
@@ -60,6 +60,14 @@ describe("an Acceptance Run", () => {
     });
   });
 
+  it("counts the turns it took and the time, and has no cost if the coach doesn't tell", async () => {
+    const started = performance.now();
+    const { usage } = await run();
+    expect(usage).toMatchObject({ cost: null, turns: 2 });
+    expect(usage.seconds).toBeGreaterThan(0);
+    expect(usage.seconds).toBeLessThanOrEqual((performance.now() - started) / 1000);
+  });
+
   it("removes its stores afterwards", async () => {
     const temporary = temporaryFolder("run");
     await run(undefined, { temporary });
@@ -96,15 +104,16 @@ describe("a Record expectation", () => {
 });
 
 describe("the Walkthrough", () => {
-  it("has a line per scenario first, then each one's brief, conversation and expectations with their evidence", async () => {
+  it("has a table of the scenarios first, then each one's brief, conversation and expectations with their evidence", async () => {
     const met = readScenarios([TRACER])[0]!;
     const missed = changed({ name: "The same, gone wrong", expectations: [runToday([[9]])] });
     const text = walkthrough(await acceptanceRun([met, missed], { ...replaying(recording), temporary: temporaryFolder("run"), configured: [] }));
 
     const inOrder = [
       "# Walkthrough",
-      "- ✅ Passed: A Run reported with its Shoe",
-      "- ❌ Failed: The same, gone wrong",
+      "| Scenario | Verdict | Cost | Turns | Duration |",
+      "| A Run reported with its Shoe | ✅ Passed | – | 2 | ",
+      "| The same, gone wrong | ❌ Failed | – | 2 | ",
       "## A Run reported with its Shoe",
       "Wednesday 2028-01-12, 18:30 (America/Chicago)",
       "They ran 4.2 miles in 41:10 this evening.",
@@ -123,6 +132,15 @@ describe("the Walkthrough", () => {
       expect(at, `"${part}" after character ${from} of:\n${text}`).toBeGreaterThanOrEqual(0);
       from = at + part.length;
     }
+  });
+
+  it("says what each run cost and how long it took", async () => {
+    const [played] = await acceptanceRun([changed({ name: "Pace | effort" })], { ...replaying(recording), temporary: temporaryFolder("run"), configured: [] });
+    const row = (usage: ScenarioRun["usage"]) => walkthrough([{ ...played!, usage }]);
+    expect(row({ cost: 0.4249, turns: 12, seconds: 64.6 })).toContain("| Pace \\| effort | ✅ Passed | $0.42 | 12 | 1m 05s |");
+    expect(row({ cost: 0.004, turns: 1, seconds: 8.2 })).toContain("| under $0.01 | 1 | 8s |");
+    expect(row({ cost: 0, turns: 1, seconds: 0.2 })).toContain("| $0.00 | 1 | under 1s |");
+    expect(row({ cost: 1, turns: 1, seconds: 3599.7 })).toContain("| $1.00 | 1 | 60m 00s |");
   });
 
   it("keeps what was said from being read as the Walkthrough's own markdown", async () => {

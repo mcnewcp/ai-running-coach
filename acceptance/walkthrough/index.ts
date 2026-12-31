@@ -1,19 +1,40 @@
 // The Walkthrough: one markdown document about an Acceptance Run, for the
 // owner. Each part of it is a module of its own, listed here in the order
 // they appear.
+import type { ScenarioChanges } from "../changes";
+import type { KeptRun } from "../kept";
 import type { ScenarioRun } from "../run";
 import { brief } from "./brief";
+import { changes } from "./changes";
 import { conversation } from "./conversation";
 import { expectations } from "./expectations";
 import { heading } from "./heading";
-import { summary } from "./summary";
+import { table } from "./table";
 
-/** What comes first, about the whole run. */
-const OPENING: ((runs: ScenarioRun[]) => string)[] = [
-  summary,
+/** The branch the runs were made on. */
+export type Branch = {
+  /** Null if what's checked out isn't a commit. */
+  commit: string | null;
+  changes: ScenarioChanges;
+};
+
+/** A run as it was just played, or as it was kept. */
+export type AnyRun = ScenarioRun | KeptRun;
+
+/** A run with the title it goes by, which tells it from others of the same scenario. */
+export type TitledRun = { title: string; run: AnyRun };
+
+const UNTOLD: Branch = { commit: null, changes: { unknown: "the Walkthrough was written without a look at the branch" } };
+
+const UNCOMMITTED = "**⚠️ Played with changes that aren't in the commit, so this run doesn't speak for it.**";
+
+/** What comes first, about all the runs and the branch. */
+const OPENING: ((runs: TitledRun[], branch: Branch) => string)[] = [
+  changes,
+  table,
 ];
 
-/** What each scenario's section is made of. */
+/** What each scenario's section is made of, under its title. */
 const PER_SCENARIO: ((run: ScenarioRun) => string)[] = [
   heading,
   brief,
@@ -21,7 +42,22 @@ const PER_SCENARIO: ((run: ScenarioRun) => string)[] = [
   expectations,
 ];
 
-export function walkthrough(runs: ScenarioRun[]): string {
-  const parts = ["# Walkthrough", ...OPENING.map((part) => part(runs)), ...runs.flatMap((run) => PER_SCENARIO.map((part) => part(run)))];
-  return `${parts.join("\n\n")}\n`;
+/** What the Walkthrough says of one run. */
+export const section = (run: ScenarioRun): string => PER_SCENARIO.map((part) => part(run)).join("\n\n");
+
+/** All of `runs`, which are in the order they were made. The runs of one scenario come together. */
+export function walkthrough(runs: AnyRun[], branch: Branch = UNTOLD): string {
+  const titled = titles(runs);
+  const sections = titled.flatMap(({ title, run }) => [
+    `## ${title}`,
+    ...("section" in run ? [...(run.uncommitted ? [UNCOMMITTED] : []), run.section] : [section(run)]),
+  ]);
+  return `${["# Walkthrough", ...OPENING.map((part) => part(titled, branch)), ...sections].join("\n\n")}\n`;
+}
+
+function titles(runs: AnyRun[]): TitledRun[] {
+  const byScenario = Map.groupBy(runs, ({ scenario }) => scenario.id);
+  return [...byScenario.values()].flatMap((same) =>
+    same.map((run, index) => ({ title: `${run.scenario.name}${same.length > 1 ? ` (run ${index + 1} of ${same.length})` : ""}`, run })),
+  );
 }

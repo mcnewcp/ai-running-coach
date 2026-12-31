@@ -7,6 +7,16 @@ import type { Scenario } from "./scenario";
 import { holdSession, type Players, type SessionEvent } from "./session";
 import { connectTo, startThrowaway } from "./throwaway";
 
+/** What playing a scenario took. */
+export type Usage = {
+  /** In US dollars, or null if the coach didn't tell. */
+  cost: number | null;
+  /** How often the runner spoke, each time for the coach to do a turn. */
+  turns: number;
+  /** From starting the server to having checked the expectations. */
+  seconds: number;
+};
+
 export type ScenarioRun = {
   scenario: Scenario;
   session: SessionEvent[];
@@ -15,6 +25,7 @@ export type ScenarioRun = {
   /** Each expectation with what was found. Empty if there was nothing to check, because the session never began. */
   findings: { expectation: Expectation; finding: Finding }[];
   verdict: Verdict;
+  usage: Usage;
 };
 
 export type RunOptions = Players & {
@@ -31,6 +42,7 @@ export async function acceptanceRun(scenarios: Scenario[], options: RunOptions):
 }
 
 async function runScenario(scenario: Scenario, { temporary, configured, ...players }: RunOptions): Promise<ScenarioRun> {
+  const started = performance.now();
   const server = await startThrowaway({ clock: () => scenario.moment.instant, temporary, configured });
   try {
     const tools = await connectTo(server);
@@ -51,7 +63,12 @@ async function runScenario(scenario: Scenario, { temporary, configured, ...playe
     }
     await tools.close();
     const passed = problem === null && findings.every(({ finding }) => finding.verdict === "passed");
-    return { scenario, session, problem, findings, verdict: passed ? "passed" : "failed" };
+    const usage: Usage = {
+      cost: null,
+      turns: session.filter(({ kind }) => kind === "runner").length,
+      seconds: (performance.now() - started) / 1000,
+    };
+    return { scenario, session, problem, findings, verdict: passed ? "passed" : "failed", usage };
   } finally {
     await server.close();
   }
