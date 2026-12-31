@@ -1,10 +1,16 @@
-// Stand-ins for the coach and the runner of an Acceptance Run, which need a
-// Claude login and cost tokens. Together they replay one recorded session. The
+// Stand-ins for the coach, the runner and the judge of an Acceptance Run, which
+// need a Claude login and cost tokens. The first two replay one recorded session. The
 // coach's tool calls are real ones, against the server the run started, and
 // what it prints is in the shape Claude Code's stream-json has.
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { temporaryFolder } from "./temporary-folder";
+
+/**
+ * In a recorded `write_document`, the version the coach last saw of the
+ * document: from reading it, or from a write or a conflict, in the same turn.
+ */
+export const AS_LAST_SEEN = "<as last seen>";
 
 /** What the runner says, and all the coach does until it's the runner's turn again. */
 export type Turn = { runner: string; coach: CoachStep[] };
@@ -23,7 +29,15 @@ export function replaying(recording: Turn[]): { coach: string; runner: string } 
   return { coach: standIn("coach"), runner: standIn("runner") };
 }
 
-/** A program that runs the shell line `script`, for a coach or a runner that goes wrong. */
+/** A judge that has an answer ready for each statement, and fails at any other. */
+export function judging(answers: Record<string, { verdict: string; quote?: string | null; why?: string }>): string {
+  const folder = temporaryFolder("stand-in-judge");
+  const file = join(folder, "answers.json");
+  writeFileSync(file, JSON.stringify(answers));
+  return program(folder, "judge", `exec "${process.execPath}" "${join(import.meta.dirname, "judge-command.mjs")}" "${file}"`);
+}
+
+/** A program that runs the shell line `script`, for a coach, a runner or a judge that goes wrong. */
 export const shell = (script: string): string => program(temporaryFolder("stand-in"), "program", script);
 
 function program(folder: string, name: string, script: string): string {

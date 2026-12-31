@@ -1,13 +1,15 @@
 // The kinds of expectation a scenario can have. Each is a module of its own:
 // to add one, define it with `defineKind` and list it here.
 import { z } from "zod";
+import { conversation } from "./conversation";
 import type { Expectation, Kind } from "./kind";
 import { record } from "./record";
 
-export type { Expectation, Finding, Verdict } from "./kind";
+export type { Evidence, Expectation, Finding, Verdict } from "./kind";
 
 const KINDS: Kind[] = [
   record,
+  conversation,
 ];
 
 /** One entry of a scenario's expectations, of the kind it names. */

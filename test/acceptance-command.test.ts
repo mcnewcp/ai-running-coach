@@ -7,7 +7,7 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { configuredStores } from "../acceptance/configured";
-import { connectTo } from "../acceptance/throwaway";
+import { connectTo, type ThrowawayServer } from "../acceptance/throwaway";
 import { GIT_ENV, type Repo, repoIn } from "./git";
 import { callTool, connect, url } from "./mcp";
 import { replaying, shell, type Turn } from "./stand-ins";
@@ -166,6 +166,16 @@ describe("the runs on the branch's commit", () => {
     ]);
   });
 
+  it("don't have one that never began, because a scenario needs a judge and there's none", async () => {
+    const tracer = readFileSync(join(REPO, `acceptance/scenarios/${TRACER}.yaml`), "utf8");
+    checkout.write("acceptance/scenarios/zz-judged.yaml", `${tracer}  - conversation: The coach said that the run is recorded\n`);
+    const { code, output } = await start(passing()).ended;
+    expect(output).toContain("Give --judge");
+    expect(code).toBe(1);
+    expect(existsSync(walkthrough)).toBe(false);
+    expect(existsSync(join(checkout.folder, ".git/acceptance-runs"))).toBe(false);
+  });
+
   it("include those made in another worktree", async () => {
     const other = join(folder, "other");
     checkout.git("worktree", "add", "--quiet", "--detach", other);
@@ -229,7 +239,7 @@ describe("the configured stores", () => {
 });
 
 it("refuses a server the run didn't start, before it writes anything there", async () => {
-  const another = { url, folder: () => folder, close: async () => {} };
+  const another = { url, folder: () => folder, close: async () => {} } as Partial<ThrowawayServer> as ThrowawayServer;
   await expect(connectTo(another)).rejects.toThrow("didn't start");
   expect(await callTool(await connect(), "list_documents")).toMatchObject({ documents: [] });
 });

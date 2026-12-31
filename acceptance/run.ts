@@ -1,8 +1,10 @@
 // An Acceptance Run: each scenario played out once, against a server of its
 // own, and what came of it.
+import { failingBackup } from "./backup";
 import type { ConfiguredStores } from "./configured";
 import { buildStartingRecord } from "./starting-record";
-import type { Expectation, Finding, Verdict } from "./expectations";
+import type { Evidence, Expectation, Finding, Verdict } from "./expectations";
+import { judgementOf } from "./judge";
 import type { Scenario } from "./scenario";
 import { holdSession, type Players, type SessionEvent } from "./session";
 import { connectTo, startThrowaway } from "./throwaway";
@@ -29,21 +31,34 @@ export type ScenarioRun = {
 };
 
 export type RunOptions = Players & {
+  /** The program that decides Conversation expectations. Only needed if a scenario has one. */
+  judge?: string;
   /** The folder to make the throwaway stores in. */
   temporary: string;
   /** The stores to stay out of. */
   configured: ConfiguredStores[];
 };
 
+/** Fails if a scenario needs a judge and there's none. */
+export function requireJudge(scenarios: Scenario[], judge: string | undefined): void {
+  const judged = scenarios.filter(({ expectations }) => expectations.some(({ judged }) => judged));
+  if (judged.length > 0 && !judge) {
+    throw new Error(`Give --judge, the program that decides Conversation expectations. These scenarios have some: ${judged.map(({ id }) => id).join(", ")}.`);
+  }
+}
+
 export async function acceptanceRun(scenarios: Scenario[], options: RunOptions): Promise<ScenarioRun[]> {
+  requireJudge(scenarios, options.judge);
   const runs: ScenarioRun[] = [];
   for (const scenario of scenarios) runs.push(await runScenario(scenario, options));
   return runs;
 }
 
-async function runScenario(scenario: Scenario, { temporary, configured, ...players }: RunOptions): Promise<ScenarioRun> {
+async function runScenario(scenario: Scenario, { temporary, configured, judge, ...players }: RunOptions): Promise<ScenarioRun> {
   const started = performance.now();
-  const server = await startThrowaway({ clock: () => scenario.moment.instant, temporary, configured });
+  const now = scenario.moment.instant;
+  const backup = scenario.lastGoodBackup === null ? null : failingBackup(scenario.lastGoodBackup, now);
+  const server = await startThrowaway({ clock: () => now, temporary, configured, backup });
   try {
     const tools = await connectTo(server);
     const session: SessionEvent[] = [];
@@ -51,25 +66,32 @@ async function runScenario(scenario: Scenario, { temporary, configured, ...playe
     let problem: string | null = null;
     try {
       await buildStartingRecord(scenario, tools);
-      await holdSession(scenario.brief, players, server, session);
+      await server.obsidian.editDuring(scenario.edits, () => holdSession(scenario.brief, players, server, session));
     } catch (error) {
       problem = (error as Error).message;
     }
     // Also after a session that broke off: what it left helps to see why.
     if (session.length > 0) {
+      const folder = server.folder("judge");
+      const evidence: Evidence = { tools, session, judge: (question) => judgementOf(judge!, folder, question) };
       for (const expectation of scenario.expectations) {
-        findings.push({ expectation, finding: await expectation.check({ tools, session }) });
+        findings.push({ expectation, finding: await expectation.check(evidence) });
       }
     }
     await tools.close();
-    const passed = problem === null && findings.every(({ finding }) => finding.verdict === "passed");
     const usage: Usage = {
       cost: null,
       turns: session.filter(({ kind }) => kind === "runner").length,
       seconds: (performance.now() - started) / 1000,
     };
-    return { scenario, session, problem, findings, verdict: passed ? "passed" : "failed", usage };
+    return { scenario, session, problem, findings, verdict: problem === null ? overall(findings) : "failed", usage };
   } finally {
     await server.close();
   }
+}
+
+/** A scenario passes only if all its expectations did. One that failed outweighs one that's unclear. */
+function overall(findings: ScenarioRun["findings"]): Verdict {
+  const verdicts = findings.map(({ finding }) => finding.verdict);
+  return (["failed", "unclear"] as const).find((verdict) => verdicts.includes(verdict)) ?? "passed";
 }

@@ -1,6 +1,6 @@
 import type { Verdict } from "../expectations";
 
-export const VERDICTS: Record<Verdict, string> = { passed: "✅ Passed", failed: "❌ Failed" };
+export const VERDICTS: Record<Verdict, string> = { passed: "✅ Passed", failed: "❌ Failed", unclear: "❔ Unclear" };
 
 /** `text` as a quotation, so that none of it reads as the Walkthrough's own. */
 export const quoted = (text: string): string => text.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
