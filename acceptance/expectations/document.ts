@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { checkPath } from "../../src/core/documents";
 import { documentPaths, documentText } from "../reading";
+import { jsonWithoutPrivate } from "../walkthrough/private";
 import { defineKind, type Finding } from "./kind";
 import { cellsAt, milesIn } from "./table";
 
@@ -59,5 +60,5 @@ export const document = defineKind(
 function whyOther(cells: string[], miles: number): string | undefined {
   if (cells.length === 0) return "The document has no table with that row and that column";
   const other = cells.find((cell) => milesIn(cell) !== miles);
-  return other === undefined ? undefined : `The cell has ${JSON.stringify(other)}`;
+  return other === undefined ? undefined : `The cell has ${jsonWithoutPrivate(other)}`;
 }

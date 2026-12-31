@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toolCallSchema } from "../tool-call";
+import { jsonWithoutPrivate } from "../walkthrough/private";
 import { differences } from "./contains";
 import { defineKind } from "./kind";
 
@@ -12,8 +13,8 @@ export const record = defineKind(
     const reasons = failed ? [`${call.tool} failed`] : differences(contains, output);
     return {
       verdict: reasons.length === 0 ? "passed" : "failed",
-      expected: `${call.tool}(${JSON.stringify(call.args)}) contains ${JSON.stringify(contains)}`,
-      found: typeof output === "string" ? output : JSON.stringify(output),
+      expected: `${call.tool}(${jsonWithoutPrivate(call.args)}) contains ${jsonWithoutPrivate(contains)}`,
+      found: typeof output === "string" ? output : jsonWithoutPrivate(output),
       reason: reasons.join("\n") || undefined,
     };
   },

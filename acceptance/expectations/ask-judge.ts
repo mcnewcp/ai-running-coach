@@ -1,5 +1,6 @@
 import type { Judgement, Question } from "../judge";
 import { conversationOf } from "../session";
+import { jsonWithoutPrivate } from "../walkthrough/private";
 import type { Evidence, Verdict } from "./kind";
 import { quotedIn } from "./quote";
 import type { Shown } from "./shown";
@@ -40,5 +41,5 @@ export async function askJudge({ session, judge }: Evidence, statement: string, 
   const from = shown?.has(quote) ? "what it was shown" : messages.length > 0 ? `the ${counting[messages[0]! - 1]!.speaker}` : null;
   if (from) return { verdict, quote, messages, from, why: why || undefined };
   const wrong = quoting === "anything" ? "a line that was neither said nor shown" : `a line that isn't the ${quoting}'s`;
-  return unclear(`The judge said ${verdict}, but quoted ${wrong}: ${JSON.stringify(quote)}`, why);
+  return unclear(`The judge said ${verdict}, but quoted ${wrong}: ${jsonWithoutPrivate(quote)}`, why);
 }

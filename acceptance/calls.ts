@@ -1,6 +1,6 @@
 // The session's own record of the tools the coach called, as it's shown.
 import type { SessionEvent } from "./session";
-import { withoutPrivate } from "./walkthrough/private";
+import { jsonWithoutPrivate, withoutPrivate } from "./walkthrough/private";
 
 export type CallEvent = SessionEvent & { kind: "call" };
 
@@ -60,7 +60,7 @@ export const argsText = (args: Record<string, unknown>): string =>
 function outcome(result: CallEvent["result"]): string {
   if (result === null) return " → nothing came back";
   if (result.failed) {
-    const why = typeof result.output === "string" ? result.output : JSON.stringify(result.output);
+    const why = typeof result.output === "string" ? result.output : jsonWithoutPrivate(result.output);
     return ` → failed: ${why.replace(/\s*\n\s*/g, " ")}`;
   }
   // A document that wasn't written isn't an error to the tools.

@@ -7,14 +7,16 @@ const LINE_END = /\r\n?|\n/;
 
 /**
  * `text` without what does something on GitHub rather than say something: HTML,
- * a comment for one, which could hide what follows, and `@name`, which would
- * notify whoever is called that. A backslash or an entity for the @ doesn't
- * prevent that, but a space with no width after it does.
+ * a comment for one, which could hide what follows, `@name`, which would
+ * notify whoever is called that, and `#14` or `GH-14`, which would link that
+ * issue and be noted in it. A backslash or an entity for the @ doesn't prevent
+ * that, but a space with no width after it does.
  */
 const inert = (text: string): string =>
   text
     .replace(/&(?=#?\w+;)/g, "&amp;")
     .replace(/<(?=[a-z/!?])/gi, "&lt;")
+    .replace(/(#|\bGH-)(?=\d)/gi, "$1&#8203;")
     .replace(/@(?=[a-z\d])/gi, "@&#8203;");
 
 /** `text` in one line, for a title, a statement or an entry in a list. */

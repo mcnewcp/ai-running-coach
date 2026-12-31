@@ -372,7 +372,7 @@ The coach's sessions are kept with the login's others until Claude Code cleans t
 
 #### What the Walkthrough shows of a session
 
-What was said is quoted, and what a scenario says is kept to one line or quoted. HTML in either is shown as text, and an `@name` notifies nobody on GitHub.
+What was said is quoted, and what a scenario says is kept to one line or quoted. HTML in either is shown as text, an `@name` notifies nobody on GitHub, and a `#14` links no issue.
 
 Besides the conversation and the expectations, the Walkthrough lists the tools the coach called, in order, and what changed in the Athlete Record: every record and document is read through the tools when the session starts and again when it ends, and the Walkthrough has the difference, the runner's edits in Obsidian included. A record that only got another number, because a tool wrote it anew, doesn't count as changed.
 

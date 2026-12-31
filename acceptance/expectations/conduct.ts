@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { argsText, callLine, callsByMessage, serverCalls, type ServerCall } from "../calls";
 import { type ToolCall, toolCallSchema } from "../tool-call";
+import { jsonWithoutPrivate } from "../walkthrough/private";
 import { askJudge } from "./ask-judge";
 import { differences } from "./contains";
 import { defineKind, type Evidence, type Finding } from "./kind";
@@ -59,7 +60,7 @@ export const conduct = defineKind(
   async ({ called, "not called": notCalled, before, "before the runner": did, "first result": result }, evidence) => {
     const calls = serverCalls(evidence.session);
     const order = did !== undefined ? ` before the runner ${did}` : before === undefined ? "" : ` before ${typeof before === "string" ? before : named(before)}`;
-    const returned = result === undefined ? "" : `, and the first time it worked it returned ${JSON.stringify(result)}`;
+    const returned = result === undefined ? "" : `, and the first time it worked it returned ${jsonWithoutPrivate(result)}`;
     const expected = called ? `${named(called)} was called${order}${returned}` : `${noneWas(notCalled!)}${order}`;
     const unwanted = notCalled && (await withThoseThatWrite(notCalled, evidence));
     if (did !== undefined) return { expected, ...(await besideTheRunner(calls, { called, unwanted, did, result }, evidence)) };
@@ -167,7 +168,7 @@ async function besideTheRunner(
   const { verdict, quote, messages, why } = await askJudge(evidence, `The runner ${did}`, "runner");
   if (quote === null) return finding("unclear", why);
   const which = `message${messages.length > 1 ? "s" : ""} ${messages.join(" and ")}`;
-  const found = `${verdict === "passed" ? `The runner's ${which}` : "The closest the runner came"}: ${JSON.stringify(quote)}\n\n${listed}`;
+  const found = `${verdict === "passed" ? `The runner's ${which}` : "The closest the runner came"}: ${jsonWithoutPrivate(quote)}\n\n${listed}`;
   if (verdict === "unclear") return { ...finding("unclear", `The judge said unclear about "The runner ${did}"`, why), found };
   if (verdict === "failed") return { ...finding("failed", `${at}, and the runner never did`, why), found };
   if (messages.includes(1)) return { ...finding("unclear", "What the judge quoted is in the runner's first message, which nothing can come before", why), found };

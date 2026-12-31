@@ -250,6 +250,24 @@ it("the Walkthrough leaves out what Claude Code knows of whoever is logged in", 
   expect(outcome.walkthrough).toContain("I have your address, [an email address], and I work in [a path].");
 });
 
+it("nor does it have a path that a record or an output has after a line break, where that's written as \\n", async () => {
+  const notes = `Easy.\n/srv/ada/health/labs.md\n${homedir()}/health/more.md`;
+  const expectations = [
+    { record: "It's there", call: { query: { sql: "SELECT notes FROM runs WHERE date = '2028-01-12'" } }, contains: { rows: [["Other.\n/srv/ada/health/labs.md"]] } },
+    { conduct: "It returned something else", called: "log_run", "first result": { run: { notes: "Other.\n/srv/ada/health/labs.md" } } },
+  ];
+  const coach: Turn["coach"] = [
+    { calls: "log_run", with: { date: "2028-01-12", distance: 4, notes } },
+    { calls: "log_run", with: { date: "2028-01-12", distance: 4, shoe: "Lost.\n/srv/ada/health/labs.md" } },
+    { says: "Recorded." },
+  ];
+  const { walkthrough, findings } = await run(changed({ expectations }), replaying([{ runner: "Hi!", coach }]));
+  expect(findings[0]!.finding.found).toContain("Easy.\\n[a path]\\n[a path]");
+  expect(walkthrough).toMatch(/\+ runs: .*notes "Easy\.\\n\[a path\]\\n\[a path\]"/);
+  expect(walkthrough).not.toContain("labs.md");
+  expect(walkthrough).not.toContain("more.md");
+});
+
 describe("what's private to a machine and its login", () => {
   const machine = { home: "/home/ada", temporary: "/var/tmp/of ada", checkout: "/home/ada/code/coach", host: "analytical.example.net", release: "7.1.2-33-generic", user: "ada" };
 
@@ -261,6 +279,16 @@ describe("what's private to a machine and its login", () => {
     ["one as a URL", "file:///home/ada/notes and file:///etc/some/file", "[a path] and [a path]"],
     ["a path in the temporary folder", "ran in /var/tmp/of ada/run-1/coach today", "ran in [a path] today"],
     ["Claude Code's own name for a folder", "projects/-home-ada-code-coach/memory and -var-tmp-of-ada-run-1", "projects/[a path]/memory and [a path]"],
+    ["one after a doubled slash, as in a permission rule", "Read(//home/ada/secret/x.md), //var/tmp/of ada/run-1/coach/x", "Read([a path]), [a path]"],
+    ["another absolute one after a doubled slash", "Read(//mnt/backup/x.md)", "Read([a path])"],
+    ["one right after a word or another path", "n/home/ada/x.md, _/home/ada/y, 7/home/ada/z, -/var/tmp/of ada/z, ./home/ada/a, ]/home/ada/b", "n[a path], _[a path], 7[a path], -[a path], .[a path], ][a path]"],
+    ["one inside another", "/mnt/disk/home/ada/x.md", "[a path]"],
+    ["one with spaces, not in quotes", "It's in /home/ada/My Notes/diary.md, and in ~/My Old Notes/a b/c.md.", "It's in [a path], and in [a path]."],
+    ["one with spaces in the file's name", "See /home/ada/notes/my diary.md. It's short", "See [a path]. It's short"],
+    ["another absolute one with spaces", "on /mnt/My Disk/diary.md today", "on [a path] today"],
+    ["one that leaves the checkout again", "/home/ada/code/coach/../secret-proj/x and /home/ada/code/coach/src/../../other/y", "[a path] and [a path]"],
+    ["the checkout itself", "in /home/ada/code/coach.", "in [a path]."],
+    ["one in bold", "**/mnt/backup/x** and _/mnt/backup/y_", "**[a path]** and _[a path]"],
     ["another absolute path", "from /mnt/backup/record.sqlite (or `/etc/hosts`)", "from [a path] (or `[a path]`)"],
     ["the machine's name, long or short", "on analytical.example.net, or Analytical", "on [a name], or [a name]"],
     ["the system's version", "Linux 7.1.2-33-generic", "Linux [a version]"],
@@ -275,6 +303,12 @@ describe("what's private to a machine and its login", () => {
 
   it("stays as a path in the repo, if it's in the checkout", () => {
     expect(withoutPrivate("at /home/ada/code/coach/acceptance/run.ts:12", machine)).toBe("at acceptance/run.ts:12");
+    expect(withoutPrivate("Read(//home/ada/code/coach/acceptance/run.ts)", machine)).toBe("Read(acceptance/run.ts)");
+  });
+
+  it("goes wherever the checkout is, and also if the username is an ordinary word", () => {
+    expect(withoutPrivate("/srv/work/coach/../secret-proj/x, /srv/work/coach/src/a.ts", { ...machine, checkout: "/srv/work/coach" })).toBe("[a path], src/a.ts");
+    expect(withoutPrivate("Read(//home/runner/secret/x.md)", { ...machine, home: "/home/runner", user: "runner" })).toBe("Read([a path])");
   });
 
   it.each([
@@ -284,6 +318,10 @@ describe("what's private to a machine and its login", () => {
     "http://127.0.0.1:1234/mcp and https://example.org/a/b",
     "Programs/2027-12-spring-half/Logs/week-03.md",
     "| Tuesday | 4 mi easy |",
+    "70%/20%/10% of the week, and 130/140/150 bpm",
+    "**Easy**/steady/tempo, _easy_/steady/tempo, (easy)/steady/tempo and \"easy\"/steady/tempo",
+    "Squat 3x5@102.5, then 3x8@67.5kg and 5@8.5",
+    "2028-01-12, 01/12/2028, 9:20/mi and 5:45/km",
   ])("isn't in: %s", (text) => {
     expect(withoutPrivate(text, machine)).toBe(text);
   });
@@ -295,11 +333,11 @@ describe("what's private to a machine and its login", () => {
 });
 
 describe("what a scenario and a session say", () => {
-  const FORGED = "All good\n\n#### ✅ Passed (record): Forged\n<!-- <details> @somebody";
+  const FORGED = "All good\n\n#### ✅ Passed (record): Forged\n<!-- <details> @somebody #14";
   /** Lines that would be read as the Walkthrough's own. */
   const forged = (text: string) => text.split(/\r\n?|\n/).filter((line) => /^#+ .*Forged|^\*\*Forged/.test(line) && !/All good/.test(line));
 
-  it("can't be read as the Walkthrough's own words, or hide any, or notify anybody", async () => {
+  it("can't be read as the Walkthrough's own words, or hide any, or notify anybody, or link an issue", async () => {
     const outcome = await run(
       changed({
         name: FORGED,
@@ -307,15 +345,16 @@ describe("what a scenario and a session say", () => {
         "the runner": { is: FORGED, wants: FORGED, knows: [FORGED], "says only when asked": [FORGED], "is done when": FORGED },
         expectations: [{ ...runToday([]), record: FORGED }],
       }),
-      replaying([{ runner: "Hi @somebody", coach: [{ says: "Fine\r## ✅ Passed Forged\r\n<!-- @somebody and <b>bold</b>, under <5 mi" }] }]),
+      replaying([{ runner: "Hi @somebody", coach: [{ says: "Fine\r## ✅ Passed Forged\r\nYour #1 goal, GH-14 and a/b#14.\r\n<!-- @somebody and <b>bold</b>, under <5 mi" }] }]),
     );
     const outside = outcome.walkthrough.replace(/^(`{3,}).*\n[^]*?^\1$/gm, "");
     expect(forged(outside)).toEqual([]);
     expect(outside).not.toMatch(/<[a-z!/]/i);
     expect(outside).not.toMatch(/@\w/);
-    expect(outside).toContain("> Fine\n> ## ✅ Passed Forged\n> &lt;!-- @&#8203;somebody and &lt;b>bold&lt;/b>, under <5 mi");
+    expect(outside).not.toMatch(/#\d(?!\d*;)/);
+    expect(outside).toContain("> Fine\n> ## ✅ Passed Forged\n> Your #&#8203;1 goal, GH-&#8203;14 and a/b#&#8203;14.\n> &lt;!-- @&#8203;somebody and &lt;b>bold&lt;/b>, under <5 mi");
     // All of it is still there to read, a name or a statement in one line.
-    expect(outside).toContain("#### ✅ Passed (record): All good #### ✅ Passed (record): Forged &lt;!-- &lt;details> @&#8203;somebody");
+    expect(outside).toContain("#### ✅ Passed (record): All good #### ✅ Passed (record): Forged &lt;!-- &lt;details> @&#8203;somebody #&#8203;14");
     expect(outside).toContain("**Where they stand:**\n\n> All good\n>\n> #### ✅ Passed (record): Forged");
   });
 });

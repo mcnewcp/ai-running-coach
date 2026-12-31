@@ -1,6 +1,7 @@
 import { diff } from "node:util";
 import type { ScenarioRun } from "../run";
 import { code, verbatim } from "./markdown";
+import { jsonWithoutPrivate } from "./private";
 
 /** How many unchanged lines to show around those that changed. */
 const AROUND = 2;
@@ -27,7 +28,7 @@ function parts(changes: ScenarioRun["changes"]): string[] {
 }
 
 const inWords = (row: Record<string, unknown>): string =>
-  Object.entries(row).map(([column, value]) => `${column} ${JSON.stringify(value)}`).join(", ");
+  Object.entries(row).map(([column, value]) => `${column} ${jsonWithoutPrivate(value)}`).join(", ");
 
 function documentDiff(before: string | null, after: string | null): string {
   // The end of the last line only matters if it's what changed.
