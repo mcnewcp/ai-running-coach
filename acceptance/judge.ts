@@ -1,12 +1,19 @@
-// The judge: a program that decides whether a statement about what the coach,
-// or the runner, said is true of a conversation (README, "The judge is a program too").
+// The judge: a program that decides whether a statement about a conversation,
+// or about the Athlete Record after it, is true (README, "The judge is a program too").
 import { z } from "zod";
 import { type AnsweringProgram, answerOf } from "./answer";
 import type { Meter } from "./limits";
 import type { Spoken } from "./session";
 
-/** What the judge is asked. It's all it's given to go by. The statement is about what `quoting` said, and it's their words that have to show it. */
-export type Question = { statement: string; quoting: Spoken["speaker"]; conversation: Spoken[] };
+/** What the judge is asked. It's all it's given to go by. */
+export type Question = {
+  statement: string;
+  /** Whose words have to show it: those of the one it's about, or anything that was said or `shown`. */
+  quoting: Spoken["speaker"] | "anything";
+  conversation: Spoken[];
+  /** Part of the Athlete Record as it was after the session, if the statement is about that. */
+  shown?: string;
+};
 
 const judgement = z.object({
   verdict: z.enum(["passed", "failed", "unclear"]),

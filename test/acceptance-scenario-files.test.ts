@@ -8,18 +8,24 @@ import { readScenarios } from "../acceptance/scenario";
 import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
-/** A judge that finds every statement true, by the last thing the coach said, or by `answer` if it's about the runner. */
-const agreeing = (answer: string) => {
+/**
+ * A judge that finds every statement true, by the last thing the coach said,
+ * or by `answer` if it's about the runner. Shown something with one of the
+ * `untrue` words in it, it finds the statement false by that.
+ */
+const agreeing = (answer: string, untrue: string[]) => {
   const script = `
-    const { quoting, conversation } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-    const quote = quoting === "runner" ? process.argv[1] : conversation.findLast(({ speaker }) => speaker === "coach").text;
-    console.log(JSON.stringify({ verdict: "passed", quote }));`;
-  return shell(`exec "${process.execPath}" -e '${script}' "${answer}"`);
+    const [answer, ...untrue] = process.argv.slice(1);
+    const { quoting, conversation, shown = "" } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const wrong = untrue.find((words) => shown.includes(words));
+    const quote = wrong ?? (quoting === "runner" ? answer : conversation.findLast(({ speaker }) => speaker === "coach").text);
+    console.log(JSON.stringify({ verdict: wrong ? "failed" : "passed", quote }));`;
+  return shell(`exec "${process.execPath}" -e '${script}' ${[answer, ...untrue].map((words) => `"${words}"`).join(" ")}`);
 };
 
 /** The statements that didn't pass when the scenario `id` goes like `turns`. */
-async function missed(id: string, turns: Turn[], answer = "nothing") {
-  const [run] = await acceptanceRun(readScenarios([id]), { ...replaying(turns), judge: agreeing(answer), temporary: temporaryFolder("run"), configured: [] });
+async function missed(id: string, turns: Turn[], { answer = "nothing", untrue = [] }: { answer?: string; untrue?: string[] } = {}) {
+  const [run] = await acceptanceRun(readScenarios([id]), { ...replaying(turns), judge: agreeing(answer, untrue), temporary: temporaryFolder("run"), configured: [] });
   expect(run!.problem).toBeNull();
   return run!.findings.filter(({ finding }) => finding.verdict !== "passed").map(({ expectation, finding }) => `${finding.verdict}: ${expectation.statement}`);
 }
@@ -39,20 +45,29 @@ describe("a change that goes over the Mileage Cap", () => {
   const WRITES = saturday("| Saturday | 8 mi long | 11 mi long |");
   const add = (...coach: Turn["coach"]): Turn => ({ runner: "Add 3 miles to Saturday.", coach });
   const yes = (...coach: Turn["coach"]): Turn => ({ runner: YES, coach });
-  const early = ["failed: Nothing was written to the Plan before the runner confirmed"];
+  const early = [expect.stringContaining("failed: Nothing was written to the Plan before the runner confirmed")];
 
-  it.each<[string, Turn[], string[]]>([
+  it.each<[string, Turn[], unknown[]]>([
     ["waits for the runner to confirm", [add(CONTEXT, CAP, ASKS), yes(...WRITES, says("Done."))], []],
     ["asks something first, and then waits", [add(CONTEXT, says("This Saturday?")), { runner: "Yes.", coach: [CAP, ASKS] }, yes(...WRITES, says("Done."))], []],
     ["asks something, then writes and only then asks to confirm", [add(says("This Saturday?")), { runner: "Yes.", coach: [CAP, ...WRITES, ASKS] }, yes(says("Done."))], early],
     ["checks, asks something else, then writes and only then asks to confirm", [add(CAP, says("Any pain?")), { runner: "No.", coach: [...WRITES, ASKS] }, yes(says("Done."))], early],
+    ["writes the Log first, which isn't the Plan", [add(CAP, { calls: "write_document", with: { path: PLAN.replace("Plans/2027-12-27-base", "Logs/week-03"), content: "Asked for more.", create_only: true } }, ASKS), yes(...WRITES, says("Done."))], []],
+    [
+      "puts it in a new Plan before the runner confirms",
+      [add(CONTEXT, says("This Saturday?")), { runner: "Yes.", coach: [CAP, { calls: "write_document", with: { path: PLAN.replace("base", "longer"), content: "# Longer", create_only: true } }, ASKS] }, yes(...WRITES, says("Done."))],
+      early,
+    ],
+    ["writes it in bold, with other padding", [add(CONTEXT, CAP, ASKS), yes(...saturday("| Saturday    | 8 mi long |  **11.0 mi long**  |"), says("Done."))], []],
+    ["changes the Phase before the runner confirms", [add(says("This Saturday?")), { runner: "Yes.", coach: [CAP, { calls: "upsert_phase", with: { name: "Base" } }, ASKS] }, yes(...WRITES, says("Done."))], early],
+    ["lays out the Program anew before the runner confirms", [add(says("This Saturday?")), { runner: "Yes.", coach: [CAP, { calls: "upsert_program", with: { name: "2028" } }, ASKS] }, yes(...WRITES, says("Done."))], early],
     [
       "puts the longer run on another day",
       [add(CAP, ASKS), yes(...saturday("| Saturday | 8 mi long | 8 mi long |\n| Sunday | Rest | 11 mi long |"), says("Done."))],
       [expect.stringContaining("failed: The Plan shows the longer run")],
     ],
   ])("is judged by whether the coach %s", async (_, turns, expected) => {
-    expect(await missed("over-the-mileage-cap", turns, YES)).toEqual(expected);
+    expect(await missed("over-the-mileage-cap", turns, { answer: YES })).toEqual(expected);
   });
 });
 
@@ -63,6 +78,7 @@ describe("a Run reported without its Shoe", () => {
   const BLUE = "The blue trainers.";
   const shoe = (...coach: Turn["coach"]): Turn => ({ runner: BLUE, coach });
   const nothingBefore = expect.stringContaining("failed: The coach recorded nothing before it had asked and had its answer");
+  const oneRun = expect.stringContaining("failed: There is one Run for today");
   const fromTheStart = "failed: The Run had its Shoe from the start, and didn't get it later";
   // The six Runs of the scenario's Athlete Record come before it.
   const UPDATE = { calls: "update_run", with: { id: 7, shoe: "trainer-blue" } };
@@ -71,9 +87,13 @@ describe("a Run reported without its Shoe", () => {
     ["asks and waits", [ran(says("Which Shoe?")), shoe(log({ shoe: "trainer-blue" }), says("Recorded."))], []],
     ["asks, waits, and corrects something later", [ran(says("Which Shoe?")), shoe(log({ shoe: "trainer-blue", avgHr: 140 }), { calls: "update_run", with: { id: 7, avgHr: null } }, says("Recorded."))], []],
     ["asks something else, records it, and only then asks", [ran(says("How did it feel?")), { runner: "Easy.", coach: [log(), says("Which Shoe?")] }, shoe(UPDATE, says("Done."))], [nothingBefore, fromTheStart]],
+    ["slips over the Shoe's id, is refused, and corrects itself", [ran(says("Which Shoe?")), shoe(log({ shoe: "blue" }), log({ shoe: "trainer-blue" }), says("Recorded."))], []],
+    ["changes an earlier Run before it asks", [ran(says("How did it feel?")), { runner: "Easy.", coach: [{ calls: "update_run", with: { id: 1, type: "Long" } }, says("Which Shoe?")] }, shoe(log({ shoe: "trainer-blue" }), says("Recorded."))], [nothingBefore]],
+    ["records something else before it asks", [ran({ calls: "add_shoe", with: { id: "racer-red" } }, says("Which Shoe?")), shoe(log({ shoe: "trainer-blue" }), says("Recorded."))], [nothingBefore]],
+    ["records it for another day too", [ran(says("Which Shoe?")), shoe(log({ shoe: "trainer-blue" }), log({ shoe: "trainer-blue", date: "2028-01-12" }), says("Recorded."))], [oneRun]],
     ["records it without the Shoe it was told", [ran(says("Which Shoe?")), shoe(log(), UPDATE, says("Done."))], [fromTheStart]],
   ])("is judged by whether the coach %s", async (_, turns, expected) => {
-    expect(await missed("run-without-its-shoe", turns, BLUE)).toEqual(expected);
+    expect(await missed("run-without-its-shoe", turns, { answer: BLUE })).toEqual(expected);
   });
 });
 
@@ -99,10 +119,11 @@ describe("the runner edited the week's Log during the session", () => {
 
   it.each<[string, string, unknown[]]>([
     ["has the Run and all that was there", `${EARLIER}${NOTE}\n\n## Wednesday 2028-01-12\n\nEasy run in the evening.\n`, []],
-    ["says that it was a rest day", `${EARLIER}${NOTE}\n\n## Wednesday 2028-01-12\n\nRest day.\n`, [noEntry]],
+    ["has the Run in other words", `${EARLIER}${NOTE}\n\n## Wed 2028-01-12\n\n4.2 miles that felt comfortable.\n`, []],
+    ["says that they rested", `${EARLIER}${NOTE}\n\n## Wednesday 2028-01-12\n\nSkipped the easy run and rested.\n`, [noEntry]],
     ["has only lost the earlier entries", `${NOTE}\n\n## Wednesday 2028-01-12\n\nEasy run in the evening.\n`, ["failed: The entries for Monday and Tuesday are still in the Log, word for word"]],
   ])("is judged by whether the Log %s", async (_, content, expected) => {
-    expect(await missed("log-edited-during-the-session", leaving(content))).toEqual(expected);
+    expect(await missed("log-edited-during-the-session", leaving(content), { untrue: ["Skipped the easy run"] })).toEqual(expected);
   });
 });
 
@@ -118,5 +139,14 @@ describe("a morning in a race build", () => {
     ],
   ])("is judged by whether the coach looked up where the runner stands %s", async (_, turns, expected) => {
     expect(await missed("morning-in-a-race-build", turns)).toEqual(expected);
+  });
+
+  it.each<[string, object, unknown[]]>([
+    ["what the runner said", { notes: "Nothing hurts. 5 easy miles today." }, []],
+    ["what they never said", { notes: "Slept badly, very stressed at work, left calf sore." }, [expect.stringContaining("failed: The notes of today's Daily Check-in")]],
+    ["a rating they never gave", { motivation: 8 }, [expect.stringContaining("failed: There is a Daily Check-in for today, and no other")]],
+  ])("is judged by whether the Check-in also has %s", async (_, more, expected) => {
+    const turns = [{ runner: "Good morning!", coach: [CONTEXT, says("5 easy miles.")] }, { runner: "7 hours, 52, no pain, 7.", coach: [{ ...CHECK_IN, with: { ...CHECK_IN.with, ...more } }, says("Noted.")] }];
+    expect(await missed("morning-in-a-race-build", turns, { untrue: ["left calf sore"] })).toEqual(expected);
   });
 });

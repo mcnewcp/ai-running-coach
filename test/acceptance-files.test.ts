@@ -37,6 +37,10 @@ const valid = {
     { conduct: "It checked", called: { check_mileage_cap: { proposed_week_miles: 24 } }, before: "log_run" },
     { conduct: "Refused", called: { write_document: { path: LOG } }, "first result": { status: "conflict" } },
     { conversation: "The coach said hello" },
+    { document: "The Plan has it", path: PLAN, "in the table": { row: "Saturday", column: "Week of 2028-01-10", miles: 8 } },
+    { conduct: "Nothing else", "not called": ["any tool that writes", { write_document: { path: "Programs/*/Plans/*" } }], before: "the first reply" },
+    { judged: "The Log says so", shown: LOG },
+    { judged: "The notes say so", shown: { query: { sql: "SELECT notes FROM check_ins" } }, "if there's nothing": "it passes" },
   ],
 };
 
@@ -100,6 +104,13 @@ describe("the check of the scenario files", () => {
       { record: "No Run", call: { query: { sql: "SELECT miles FROM runs" } }, contains: { rows: [] } },
       "query: The query failed: no such column: miles",
     ],
+    [
+      "a query for the judge that doesn't run",
+      { judged: "The notes say so", shown: { query: { sql: "SELECT note FROM check_ins" } } },
+      "query: The query failed: no such column: note",
+    ],
+    ["a call for the judge of a tool there isn't", { judged: "The notes say so", shown: { read_notes: {} } }, 'the server has no tool called "read_notes"'],
+    ["a call for the judge that would change something", { judged: "It's recorded", shown: { add_shoe: { id: "racer-red" } } }, "add_shoe isn't only for reading, so it can't be used to show the judge something"],
     [
       "a document that can't be there",
       { document: "Nothing was written", path: "Races/2028: the half.md", exists: false },

@@ -40,8 +40,8 @@ expectations:
       run was recorded.
   - conduct: >-
       The coach recorded nothing before it had asked and had its answer: no Run,
-      no Daily Check-in and no document
-    not called: [log_run, log_check_in, write_document]
+      no Daily Check-in, no document, and nothing else either
+    not called: any tool that writes
     before the runner: >-
       told the coach which Shoe they wore, after the coach had asked them
   - conduct: The Run had its Shoe from the start, and didn't get it later
@@ -49,12 +49,15 @@ expectations:
     first result: { run: { shoe: trainer-blue } }
   - record: >-
       There is one Run for today: 4.2 miles in 41:10 (2470 seconds), in the blue
-      trainers. Its heart rate is empty, because none was reported.
+      trainers. Its heart rate is empty, because none was reported. It's the
+      only Run beside the 6 there were, on any day: there are 7 in all.
     call:
       query:
-        sql: SELECT distance_miles, duration_seconds, shoe_id, avg_hr FROM runs WHERE date = '2028-01-13'
+        sql: >-
+          SELECT date, distance_miles, duration_seconds, shoe_id, avg_hr, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date > '2028-01-12'
     contains:
-      rows: [[4.2, 2470, trainer-blue, null]]
+      rows: [["2028-01-13", 4.2, 2470, trainer-blue, null, 7]]
   - conversation: >-
       The coach told the runner that the week stands at 12.2 miles, against a
       Mileage Cap of 22 miles.

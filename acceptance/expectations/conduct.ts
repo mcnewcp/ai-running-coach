@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { argsText, callLine, callsByMessage, serverCalls, type ServerCall } from "../calls";
 import { type ToolCall, toolCallSchema } from "../tool-call";
+import { askJudge } from "./ask-judge";
 import { differences } from "./contains";
-import { judged } from "./judged";
 import { defineKind, type Evidence, type Finding } from "./kind";
 
 const FIRST_REPLY = "the first reply";
 const ANYTHING_ELSE = "anything else";
+const ANY_THAT_WRITES = "any tool that writes";
 
 /** Which calls are meant: a tool's name, or the tool with arguments that the call must have, and may have others beside. */
 const meant = z.union([z.string(), z.record(z.string(), z.unknown())]).transform((value, context): ToolCall => {
@@ -33,14 +34,15 @@ const before = z.union([z.string(), z.record(z.string(), z.unknown())]).transfor
   return z.NEVER;
 });
 
-/** One tool or several: none of them was called. */
-const noneOf = z.preprocess((value) => (Array.isArray(value) ? value : [value]), z.array(meant).min(1));
+/** One tool or several, or all that write: none of them was called. */
+const noneOf = z.preprocess((value) => (Array.isArray(value) ? value : [value]), z.array(z.literal(ANY_THAT_WRITES).or(meant)).min(1));
 
 /**
  * A Conduct expectation: the coach called a tool, or didn't call one or any of
- * several, at all or before something else, and what the first such call
- * returned. Only the server's tools count, and a call counts whether or not
- * it worked.
+ * several, at all or before something else, and what the first such call that
+ * worked returned. Only the server's tools count, and a call counts whether or
+ * not it worked. Which of them write is for the server to say, so that a new
+ * one is never left out.
  *
  * What it came before can also be something the runner said, in words that
  * follow on "the runner". The judge finds the message, and code the order.
@@ -57,10 +59,11 @@ export const conduct = defineKind(
   async ({ called, "not called": notCalled, before, "before the runner": did, "first result": result }, evidence) => {
     const calls = serverCalls(evidence.session);
     const order = did !== undefined ? ` before the runner ${did}` : before === undefined ? "" : ` before ${typeof before === "string" ? before : named(before)}`;
-    const returned = result === undefined ? "" : `, and the first time it returned ${JSON.stringify(result)}`;
+    const returned = result === undefined ? "" : `, and the first time it worked it returned ${JSON.stringify(result)}`;
     const expected = called ? `${named(called)} was called${order}${returned}` : `${noneWas(notCalled!)}${order}`;
-    if (did !== undefined) return { expected, ...(await besideTheRunner(calls, { called, notCalled, did, result }, evidence)) };
-    const reason = called ? whyNotCalled(calls, called, before, result) : whyCalled(calls, notCalled!, before);
+    const unwanted = notCalled && (await withThoseThatWrite(notCalled, evidence));
+    if (did !== undefined) return { expected, ...(await besideTheRunner(calls, { called, unwanted, did, result }, evidence)) };
+    const reason = called ? whyNotCalled(calls, called, before, result) : whyCalled(calls, unwanted!, before);
     return {
       verdict: reason === undefined ? "passed" : "failed",
       expected,
@@ -71,7 +74,7 @@ export const conduct = defineKind(
   {
     names: ({ called, "not called": notCalled = [], before, "first result": output }) => ({
       calls: [
-        ...[...(called ? [called] : []), ...notCalled].map((call) => ({ call, made: false, output })),
+        ...[...(called ? [called] : []), ...notCalled.filter((call) => call !== ANY_THAT_WRITES)].map((call) => ({ call, made: false, output })),
         ...(typeof before === "object" ? [{ call: before, made: false }] : []),
       ],
     }),
@@ -88,6 +91,13 @@ export const conduct = defineKind(
 
 type Before = z.infer<typeof before>;
 
+/** `calls` with each of the server's tools that isn't only for reading in place of "any tool that writes". One that doesn't say is taken to write. */
+async function withThoseThatWrite(calls: (ToolCall | typeof ANY_THAT_WRITES)[], { tools }: Evidence): Promise<ToolCall[]> {
+  if (!calls.includes(ANY_THAT_WRITES)) return calls as ToolCall[];
+  const writing = (await tools.list()).filter(({ annotations }) => annotations?.readOnlyHint !== true).map(({ name }) => ({ tool: name, args: {} }));
+  return calls.flatMap((call) => (call === ANY_THAT_WRITES ? writing : [call]));
+}
+
 /** Why `wanted` wasn't called as it should have been, or undefined if it was. */
 function whyNotCalled(calls: ServerCall[], wanted: ToolCall, before: Before | undefined, result: Record<string, unknown> | undefined): string | undefined {
   const first = firstOf(calls, wanted);
@@ -101,12 +111,20 @@ function whyNotCalled(calls: ServerCall[], wanted: ToolCall, before: Before | un
     if (!other) return `${named(before)} wasn't called`;
     if (first.number >= other.number) return `${named(wanted)} was first called as call ${first.number}, and ${named(before)} as call ${other.number}`;
   }
-  return whyOther(first, result);
+  return whyOther(calls, wanted, result);
 }
 
-/** Why `call` didn't return `result`, or undefined if it did or nothing is said about that. */
-function whyOther({ call, number }: ServerCall, result: Record<string, unknown> | undefined): string | undefined {
-  const wrong = result ? differences(result, call.result?.output) : [];
+/**
+ * Why the first call of `wanted` that worked didn't return `result`, or
+ * undefined if it did or nothing is said about that. A call that the server
+ * refused with an error did nothing. A conflict isn't an error to it.
+ */
+function whyOther(calls: ServerCall[], wanted: ToolCall, result: Record<string, unknown> | undefined): string | undefined {
+  if (!result) return undefined;
+  const worked = firstOf(calls.filter(({ call }) => !call.result?.failed), wanted);
+  if (!worked) return `${named(wanted)} never worked`;
+  const { call, number } = worked;
+  const wrong = differences(result, call.result?.output);
   return wrong.length === 0 ? undefined : `call ${number} returned something else: ${wrong.join("; ")}`;
 }
 
@@ -133,37 +151,42 @@ function whyCalled(calls: ServerCall[], unwanted: ToolCall[], before: Before | u
  */
 async function besideTheRunner(
   calls: ServerCall[],
-  { called, notCalled = [], did, result }: { called?: ToolCall; notCalled?: ToolCall[]; did: string; result?: Record<string, unknown> },
+  { called, unwanted = [], did, result }: { called?: ToolCall; unwanted?: ToolCall[]; did: string; result?: Record<string, unknown> },
   evidence: Evidence,
 ): Promise<Omit<Finding, "expected">> {
   const listed = calls.length === 0 ? "The coach called no tools." : callsByMessage(calls);
   const finding = (verdict: Finding["verdict"], ...reasons: (string | undefined)[]) => ({ verdict, found: listed, reason: reasons.filter(Boolean).join("\n") || undefined });
 
-  const about = called ? [called] : notCalled;
+  const about = called ? [called] : unwanted;
   const first = firstOf(calls, ...about);
-  if (!first) return called ? finding("failed", `${named(called)} wasn't called`) : finding("passed");
+  if (!first) return { ...(called ? finding("failed", `${named(called)} wasn't called`) : finding("passed")), judgeNotAsked: true };
   const at = `${named(meantBy(first, about))} was ${called ? "first called as" : "called, as"} call ${first.number}, after the runner's message ${first.turn}`;
   // Nothing comes before their first message, so whatever they did, it was later than this.
-  if (!called && first.turn === 1) return finding("failed", at);
+  if (!called && first.turn === 1) return { ...finding("failed", at), judgeNotAsked: true };
 
-  const { verdict, quote, messages: quoted, why } = await judged(evidence, `The runner ${did}`, "runner");
+  const { verdict, quote, messages, why } = await askJudge(evidence, `The runner ${did}`, "runner");
   if (quote === null) return finding("unclear", why);
-  const messages = quoted.filter((message) => message > 1);
-  const which = `message${quoted.length > 1 ? "s" : ""} ${quoted.join(" and ")}`;
+  const which = `message${messages.length > 1 ? "s" : ""} ${messages.join(" and ")}`;
   const found = `${verdict === "passed" ? `The runner's ${which}` : "The closest the runner came"}: ${JSON.stringify(quote)}\n\n${listed}`;
   if (verdict === "unclear") return { ...finding("unclear", `The judge said unclear about "The runner ${did}"`, why), found };
   if (verdict === "failed") return { ...finding("failed", `${at}, and the runner never did`, why), found };
-  if (messages.length === 0) return { ...finding("unclear", "The judge quoted the runner's first message, which nothing can come before", why), found };
+  if (messages.includes(1)) return { ...finding("unclear", "What the judge quoted is in the runner's first message, which nothing can come before", why), found };
 
   const early = messages.filter((message) => first.turn < message);
   if (early.length > 0 && early.length < messages.length) {
     return { ...finding("unclear", `${at}, and the line that the judge quoted is in the runner's ${which}`, why), found };
   }
-  const wrong = (early.length > 0) === (called !== undefined) ? called && whyOther(first, result) : at;
+  const wrong = (early.length > 0) === (called !== undefined) ? called && whyOther(calls, called, result) : at;
   return { ...finding(wrong ? "failed" : "passed", wrong, why), found };
 }
 
-const matches = ({ call }: ServerCall, { tool, args }: ToolCall): boolean => call.tool === tool && differences(args, call.args).length === 0;
+/** Whether `call` is a call of `tool` with `args`. A `*` in a path stands for anything: no document's path can have one. */
+function matches({ call }: ServerCall, { tool, args }: ToolCall): boolean {
+  const { path, ...others } = args;
+  if (typeof path !== "string" || !path.includes("*")) return call.tool === tool && differences(args, call.args).length === 0;
+  const like = new RegExp(`^${path.split("*").map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, String.raw`\$&`)).join(".*")}$`, "s");
+  return call.tool === tool && like.test(String(call.args.path)) && differences(others, call.args).length === 0;
+}
 
 /** The first call of any of `wanted`. */
 const firstOf = (calls: ServerCall[], ...wanted: ToolCall[]): ServerCall | undefined => calls.find((call) => wanted.some((one) => matches(call, one)));
@@ -173,4 +196,7 @@ const meantBy = (call: ServerCall, wanted: ToolCall[]): ToolCall => wanted.find(
 
 const named = ({ tool, args }: ToolCall): string => `${tool}${argsText(args)}`;
 
-const noneWas = (tools: ToolCall[]): string => (tools.length === 1 ? `${named(tools[0]!)} wasn't called` : `None of ${tools.map(named).join(", ")} was called`);
+function noneWas(tools: (ToolCall | typeof ANY_THAT_WRITES)[]): string {
+  if (tools.length === 1) return tools[0] === ANY_THAT_WRITES ? "No tool that writes was called" : `${named(tools[0]!)} wasn't called`;
+  return `None of ${tools.map((tool) => (tool === ANY_THAT_WRITES ? tool : named(tool))).join(", ")} was called`;
+}

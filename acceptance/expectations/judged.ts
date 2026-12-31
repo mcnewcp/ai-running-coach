@@ -1,37 +1,38 @@
-import type { Judgement } from "../judge";
-import { conversationOf, type Spoken } from "../session";
-import type { Evidence, Verdict } from "./kind";
-import { quotedIn } from "./quote";
-
-export type Judged = {
-  verdict: Verdict;
-  /** The words it stands on, or null if there are none. Then it's unclear. */
-  quote: string | null;
-  /** Which of the speaker's messages the quote can be from, counting theirs from 1. */
-  messages: number[];
-  /** The judge's reason, or why its word isn't taken. */
-  why: string | undefined;
-};
+import { z } from "zod";
+import { toolCallSchema } from "../tool-call";
+import { askJudge } from "./ask-judge";
+import { documentPath } from "./document";
+import { defineKind } from "./kind";
+import { nameOf, type Shown, shownOf } from "./shown";
 
 /**
- * What the judge makes of `statement`, which is about what `quoting` said. A
- * verdict only stands on a line that they did say. Without one it's unclear,
- * whatever the judge made of it, and so it is if the judge gives no answer.
+ * An expectation about the Athlete Record that code can't decide: a plain
+ * statement, which a judge decides by the conversation and by what it's shown,
+ * a document or the output of a call. If there's nothing to show it isn't
+ * asked, and the expectation fails unless the scenario says that it passes.
  */
-export async function judged({ session, judge }: Evidence, statement: string, quoting: Spoken["speaker"]): Promise<Judged> {
-  const unclear = (...why: (string | null | undefined)[]): Judged => ({ verdict: "unclear", quote: null, messages: [], why: why.filter(Boolean).join("\n") });
-
-  const conversation = conversationOf(session);
-  let judgement: Judgement;
-  try {
-    judgement = await judge({ statement, quoting, conversation });
-  } catch (error) {
-    return unclear(`There's no verdict: the judge ${(error as Error).message}.`);
-  }
-  const { verdict, quote, why } = judgement;
-  const theirs = conversation.filter(({ speaker }) => speaker === quoting).map(({ text }) => text);
-  const messages = quote ? quotedIn(theirs, quote).map((index) => index + 1) : [];
-  if (quote && messages.length > 0) return { verdict, quote, messages, why: why || undefined };
-  const instead = quote ? `quoted a line that isn't the ${quoting}'s: ${JSON.stringify(quote)}` : "quoted nothing";
-  return unclear(`The judge said ${verdict}, but ${instead}`, why);
-}
+export const judged = defineKind(
+  "judged",
+  { shown: z.union([documentPath, toolCallSchema]), "if there's nothing": z.literal("it passes").optional() },
+  async ({ shown: source, "if there's nothing": ifNothing }, evidence, statement) => {
+    let shown: Shown;
+    try {
+      shown = await shownOf(source, evidence.tools);
+    } catch (error) {
+      return { verdict: "failed", expected: statement, found: (error as Error).message, reason: "What the judge was to be shown couldn't be read", judgeNotAsked: true };
+    }
+    if (shown.text === "") {
+      const [verdict, reason] = ifNothing
+        ? (["passed", "There was nothing to show the judge. The scenario says that it then passes."] as const)
+        : (["failed", "There was nothing to show the judge, and the scenario doesn't say that it then passes."] as const);
+      return { verdict, expected: statement, found: `Nothing: ${nameOf(source)} is empty or isn't there.`, reason, judgeNotAsked: true };
+    }
+    const { verdict, quote, from, why } = await askJudge(evidence, statement, "anything", shown);
+    const quoted = quote === null ? "" : `The judge quoted ${from}: ${JSON.stringify(quote)}\n\n`;
+    return { verdict, expected: statement, found: `${quoted}The judge was shown ${nameOf(source)}:\n\n${shown.text}`, reason: why };
+  },
+  {
+    names: ({ shown }) => (typeof shown === "string" ? { documents: [shown] } : { calls: [{ call: shown, made: true, onlyReads: true }] }),
+    judged: () => true,
+  },
+);

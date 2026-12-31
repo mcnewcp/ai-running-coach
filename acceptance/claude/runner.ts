@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import type { Brief } from "../scenario";
 import type { Spoken } from "../session";
 import { Stopped } from "./claude.ts";
-import { ask } from "./no-tools.ts";
+import { ask, tagger } from "./no-tools.ts";
 
 const SYSTEM = `You play a runner who is chatting with their running coach. You get a brief about the runner and the conversation so far, and you answer with the runner's next message.
 
@@ -24,16 +24,19 @@ Answer with the runner's message and nothing else.`;
 
 function promptFor(brief: Brief, conversation: Spoken[]): string {
   const list = (title: string, items: string[]) => (items.length > 0 ? [`${title}:\n${items.map((item) => `- ${item}`).join("\n")}`] : []);
-  const said = conversation.map(({ speaker, text }) => `<${speaker}>\n${text}\n</${speaker}>`);
-  return [
-    "<brief>",
+  const { tagged, note } = tagger();
+  const facts = [
     `Who you are: ${brief.is}`,
     `What you want: ${brief.wants}`,
     ...list("What you know", brief.knows),
     ...list("What you say only when asked", brief.saysOnlyWhenAsked),
     `You're done when: ${brief.isDoneWhen}`,
-    "</brief>",
-    ...(said.length > 0 ? ["<conversation>", ...said, "</conversation>", "What do you say next?"] : ["The conversation hasn't begun, and you speak first. What do you say?"]),
+  ];
+  const said = conversation.map(({ speaker, text }) => tagged(speaker, text));
+  return [
+    note,
+    tagged("brief", facts.join("\n\n")),
+    ...(said.length > 0 ? [tagged("conversation", said.join("\n\n")), "What do you say next?"] : ["The conversation hasn't begun, and you speak first. What do you say?"]),
   ].join("\n\n");
 }
 

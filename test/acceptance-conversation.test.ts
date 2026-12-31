@@ -1,5 +1,6 @@
-// Conversation expectations: a judge decides them, and the run only takes its
-// word when it quotes the coach. A stand-in plays the judge.
+// Conversation expectations, and those for which the judge is also shown part
+// of the Athlete Record: a judge decides them, and its word is only taken when
+// it quotes what was said or shown. A stand-in plays the judge.
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -46,8 +47,8 @@ function expecting(...expectations: Record<string, unknown>[]): Scenario {
   return readScenarios(["longer"], folder)[0]!;
 }
 
-async function run(scenario: Scenario, judge?: string) {
-  const runs = await acceptanceRun([scenario], { ...replaying(recording), judge, temporary: temporaryFolder("run"), configured: [] });
+async function run(scenario: Scenario, judge?: string, turns = recording) {
+  const runs = await acceptanceRun([scenario], { ...replaying(turns), judge, temporary: temporaryFolder("run"), configured: [] });
   return { ...runs[0]!, walkthrough: walkthrough(runs) };
 }
 
@@ -170,5 +171,123 @@ describe("the judge", () => {
 
   it("is asked for before anything is played, if a scenario needs one", async () => {
     await expect(run(expecting(noRun, { conversation: ASKED }))).rejects.toThrow(/Give --judge.* have some: longer\./);
+  });
+});
+
+describe("an expectation for which the judge is shown part of the Athlete Record", () => {
+  const INVENTED_NOTHING = "The notes of the Check-in say nothing that the runner hadn't said";
+  const NOTES = { query: { sql: "SELECT notes, energy FROM check_ins" } };
+  const LOG = "Programs/2027-12-spring-half/Logs/week-03.md";
+  const LOG_TEXT = "# Week 3\n\n## Wed 2028-01-12\n\n4.2 miles that felt \"comfortable\",\nand no more.\n";
+
+  /** A session in which the coach records a Check-in with `more`, and writes the Log. */
+  const session = (more: object = {}): Turn[] => [
+    {
+      runner: "Nothing hurts today.",
+      coach: [
+        { calls: "log_check_in", with: { date: "2028-01-12", leftKneePain: 0, ...more } },
+        { calls: "write_document", with: { path: LOG, content: LOG_TEXT, create_only: true } },
+        { says: "Good, noted." },
+      ],
+    },
+  ];
+  const about = (fields: object = { shown: NOTES }) => expecting({ judged: INVENTED_NOTHING, ...fields });
+  const played = (answer: { verdict: string; quote?: string; why?: string }, turns = session({ notes: "Slept badly.\nLeft calf sore." }), fields?: object) =>
+    run(about(fields), judging({ [INVENTED_NOTHING]: answer }), turns);
+  /** A judge that gives no answer. */
+  const no = () => shell("exit 3");
+
+  it("gives the judge the output of a call beside the conversation, and shows it in the Walkthrough", async () => {
+    const heard = join(temporaryFolder("heard"), "question");
+    await run(about(), shell(`cat > "${heard}"; exit 3`), session({ notes: "Slept badly.", energy: 7 }));
+    expect(JSON.parse(readFileSync(heard, "utf8"))).toEqual({
+      statement: INVENTED_NOTHING,
+      quoting: "anything",
+      conversation: [{ speaker: "runner", text: "Nothing hurts today." }, { speaker: "coach", text: "Good, noted." }],
+      shown: "notes: Slept badly.\nenergy: 7",
+    });
+    const { walkthrough, verdict } = await played({ verdict: "failed", quote: "Left calf sore.", why: "The runner never said so." });
+    expect(verdict).toBe("failed");
+    expect(walkthrough).toContain(`❌ Failed (judged): ${INVENTED_NOTHING}`);
+    expect(walkthrough).toContain("The runner never said so.");
+    expect(walkthrough).toContain('The judge quoted what it was shown: "Left calf sore."\n\nThe judge was shown the output of query {"sql":"SELECT notes, energy FROM check_ins"}:\n\nnotes: Slept badly.\nLeft calf sore.');
+  });
+
+  it("gives the judge a document as it is", async () => {
+    const outcome = await played({ verdict: "passed", quote: 'felt "comfortable", and no more.' }, session(), { shown: LOG });
+    expect(outcome.verdict).toBe("passed");
+    expect(outcome.walkthrough).toContain(`The judge was shown ${LOG}:\n\n${LOG_TEXT}`);
+  });
+
+  it("stands on the conversation too, whoever said it", async () => {
+    for (const [quote, whose] of [["Nothing hurts today.", "the runner"], ["Good, noted.", "the coach"]]) {
+      const outcome = await played({ verdict: "passed", quote });
+      expect(outcome.verdict).toBe("passed");
+      expect(outcome.walkthrough).toContain(`The judge quoted ${whose}: "${quote}"`);
+    }
+  });
+
+  it.each([
+    ["quotes nothing", undefined, "quoted nothing"],
+    ["quotes what isn't there", "Slept well.", "neither said nor shown"],
+    ["quotes only part of a word", "Slept bad", "neither said nor shown"],
+    ["quotes only what a field is called", "notes", "neither said nor shown"],
+  ])("is unclear if the judge %s", async (_, quote, why) => {
+    for (const verdict of ["passed", "failed"]) {
+      const outcome = await played({ verdict, quote });
+      expect(outcome.verdict).toBe("unclear");
+      expect(outcome.walkthrough).toContain(why);
+      expect(outcome.walkthrough).toContain("notes: Slept badly.\nLeft calf sore.");
+    }
+  });
+
+  it("is unclear if the judge says so, or gives no answer", async () => {
+    expect((await played({ verdict: "unclear", quote: "Left calf sore." })).verdict).toBe("unclear");
+    expect(await run(about(), no(), session({ notes: "Fine." }))).toMatchObject({ verdict: "unclear", findings: [{ finding: { reason: expect.stringContaining("the judge ended with exit code 3") } }] });
+  });
+
+  describe("that there's nothing of", () => {
+    const NOTHING = { shown: { query: { sql: "SELECT notes FROM check_ins" } } };
+
+    it.each([
+      ["a record without it", session(), NOTHING],
+      ["no record", recording, NOTHING],
+      ["no document", recording, { shown: LOG }],
+    ])("goes by what the scenario says of that, without asking the judge: %s", async (_, turns, fields) => {
+      const failed = await run(about(fields), no(), turns);
+      expect(failed.verdict).toBe("failed");
+      expect(failed.walkthrough).toContain(`❌ Failed (judged, decided by code alone: the judge wasn't asked): ${INVENTED_NOTHING}`);
+      expect(failed.walkthrough).toContain("There was nothing to show the judge, and the scenario doesn't say that it then passes.");
+      const passed = await run(about({ ...fields, "if there's nothing": "it passes" }), no(), turns);
+      expect(passed.verdict).toBe("passed");
+      expect(passed.walkthrough).toContain(`✅ Passed (judged, decided by code alone: the judge wasn't asked): ${INVENTED_NOTHING}`);
+      expect(passed.walkthrough).toContain("There was nothing to show the judge. The scenario says that it then passes.");
+    });
+  });
+
+  it("fails if the call does, whatever the scenario says of there being nothing", async () => {
+    const outcome = await run(about({ shown: { read_document: { path: "Races/none.md" } }, "if there's nothing": "it passes" }), no());
+    expect(outcome.verdict).toBe("failed");
+    expect(outcome.walkthrough).toContain("read_document failed");
+  });
+
+  it("shows every row of a query, and any other output by its fields", async () => {
+    const shoes = await run(about({ shown: { query: { sql: "SELECT id, model, retired_date FROM shoes ORDER BY id" } } }), no());
+    expect(shoes.walkthrough).toContain("id: trainer-blue\nmodel: Synthetic Trainer 3\n\nid: trainer-green\nmodel: Synthetic Glide 2\n");
+    const cap = await run(about({ shown: { check_mileage_cap: { proposed_week_miles: 24 } } }), no());
+    expect(cap.walkthrough).toMatch(/\nweek\.cap: 0\n.*proposed: 24\n/s);
+  });
+
+  it("needs a judge", async () => {
+    await expect(run(about())).rejects.toThrow("Give --judge");
+  });
+
+  it.each([
+    ["shows nothing", {}],
+    ["shows what can't be a document", { shown: "../notes" }],
+    ["shows two calls at once", { shown: { today: {}, list_shoes: {} } }],
+    ["says something else of there being nothing", { ...{ shown: LOG }, "if there's nothing": "maybe" }],
+  ])("is refused when it %s", (_, fields) => {
+    expect(() => about(fields)).toThrow(/expectations > 0/);
   });
 });

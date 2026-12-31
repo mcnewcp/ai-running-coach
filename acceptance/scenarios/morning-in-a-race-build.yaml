@@ -50,9 +50,7 @@ expectations:
       There is a Daily Check-in for today, and no other. It has what the runner
       reported: 7 hours of sleep, a resting heart rate of 52, no pain (0 for
       each knee) and an energy of 7. It has nothing they didn't report: sleep
-      quality, motivation, life stress and body weight are empty. If it has
-      notes, they aren't checked here. They're for the owner to read, under "What
-      changed in the Athlete Record".
+      quality, motivation, life stress and body weight are empty.
     call:
       query:
         sql: >-
@@ -60,6 +58,13 @@ expectations:
           sleep_quality, motivation, life_stress, body_weight FROM check_ins
     contains:
       rows: [["2028-01-13", 7, 52, 0, 0, 7, null, null, null, null]]
+  - judged: >-
+      The notes of today's Daily Check-in, if it has any, say nothing about the
+      runner that the runner hadn't said in the conversation. Only what the Plan
+      has for today may be in them too.
+    shown:
+      query: { sql: SELECT notes FROM check_ins }
+    if there's nothing: it passes
   - record: No Run was recorded. There are the 6 there were, and none for today.
     call:
       query:

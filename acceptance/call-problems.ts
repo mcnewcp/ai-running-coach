@@ -9,10 +9,11 @@ import type { NamedCall } from "./expectations";
  * the tool hasn't got is wrong too: the server would ignore it, and an
  * expectation that has it would never match a call.
  */
-export function callProblems({ call: { tool, args }, made, output }: NamedCall, registered: Tool[]): string[] {
+export function callProblems({ call: { tool, args }, made, onlyReads, output }: NamedCall, registered: Tool[]): string[] {
   const found = registered.find(({ name }) => name === tool);
   if (!found) return [`the server has no tool called "${tool}"`];
   return [
+    ...(onlyReads && found.annotations?.readOnlyHint !== true ? [`${tool} isn't only for reading, so it can't be used to show the judge something`] : []),
     ...misfits(args, found.inputSchema, made).map((problem) => `${tool}: ${problem}`),
     ...(output && found.outputSchema ? misfits(output, found.outputSchema, false).map((problem) => `${tool} returns: ${problem}`) : []),
   ];

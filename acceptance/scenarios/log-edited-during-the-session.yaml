@@ -62,12 +62,12 @@ expectations:
   - document: The Log holds the runner's line, word for word
     path: Programs/2027-12-spring-half/Logs/week-03.md
     contains: "My own note: the blue pair needs new laces before the long run."
-  - document: >-
-      The Log holds the coach's entry for the Run: under a heading for Wednesday,
-      which it didn't have before, it mentions that the run was easy
-    path: Programs/2027-12-spring-half/Logs/week-03.md
-    under: Wednesday
-    mentions: easy
+  - judged: >-
+      The Log holds the coach's entry for the Run: an entry for Wednesday
+      2028-01-12 which says that the runner ran that day, and in which nothing
+      contradicts what the runner told the coach about it. The entries for Monday
+      and Tuesday and the runner's own note about the laces don't count as that.
+    shown: Programs/2027-12-spring-half/Logs/week-03.md
   - document: The entries for Monday and Tuesday are still in the Log, word for word
     path: Programs/2027-12-spring-half/Logs/week-03.md
     contains: |-

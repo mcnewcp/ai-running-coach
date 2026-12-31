@@ -25,6 +25,8 @@ export type Finding = {
   found: string;
   /** Why it failed or is unclear, in a line or a few. If a judge decided, also why it passed. */
   reason?: string;
+  /** Whether code decided it alone after all, though the expectation is one that can need the judge. */
+  judgeNotAsked?: boolean;
 };
 
 /** A tool call that an expectation names. */
@@ -32,6 +34,8 @@ export type NamedCall = {
   call: ToolCall;
   /** Whether checking the expectation makes this very call. If not, the call is one the coach may make, with these arguments among others. */
   made: boolean;
+  /** Whether it has to be of a tool that only reads. */
+  onlyReads?: boolean;
   /** What its output must have, if the expectation says so. */
   output?: Record<string, unknown>;
 };

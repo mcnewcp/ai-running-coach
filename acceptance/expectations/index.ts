@@ -4,6 +4,7 @@ import { z } from "zod";
 import { conduct } from "./conduct";
 import { conversation } from "./conversation";
 import { document } from "./document";
+import { judged } from "./judged";
 import type { Expectation, Kind } from "./kind";
 import { record } from "./record";
 
@@ -14,6 +15,7 @@ const KINDS: Kind[] = [
   document,
   conduct,
   conversation,
+  judged,
 ];
 
 /** One entry of a scenario's expectations, of the kind it names. */
