@@ -7,7 +7,7 @@ import { document } from "./document";
 import type { Expectation, Kind } from "./kind";
 import { record } from "./record";
 
-export type { Evidence, Expectation, Finding, Verdict } from "./kind";
+export type { Evidence, Expectation, Finding, NamedCall, Names, Verdict } from "./kind";
 
 const KINDS: Kind[] = [
   record,

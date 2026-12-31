@@ -28,6 +28,7 @@ export const document = defineKind(
     };
   },
   {
+    names: ({ path }) => ({ documents: [path] }),
     problemWith: ({ exists, contains }) =>
       (exists === undefined) === (contains === undefined) ? "a document either exists or contains something: give one of the two" : undefined,
   },

@@ -1,6 +1,6 @@
 // The server an Acceptance Run starts for one scenario, on stores of its own
 // that go when the scenario is over.
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { folderDocumentStore } from "../src/adapters/folder";
@@ -26,7 +26,12 @@ export type ThrowawayServer = {
 export type ToolResult = { failed: boolean; output: unknown };
 
 /** Calls the server's tools, as the coach does. */
-export type Tools = { call(call: ToolCall): Promise<ToolResult>; close(): Promise<void> };
+export type Tools = {
+  call(call: ToolCall): Promise<ToolResult>;
+  /** The tools the server registers. */
+  list(): Promise<Tool[]>;
+  close(): Promise<void>;
+};
 
 export type ThrowawayOptions = {
   clock: Clock;
@@ -90,6 +95,7 @@ export async function connectTo(server: ThrowawayServer): Promise<Tools> {
         return { failed: true, output: (error as Error).message };
       }
     },
+    list: async () => (await client.listTools()).tools,
     close: () => client.close(),
   };
 }

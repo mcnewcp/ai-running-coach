@@ -65,6 +65,9 @@ const scenarioSchema = z.strictObject({
 
 const startingPointSchema = z.strictObject({ about: text, record: z.array(toolCallSchema).min(1) });
 
+/** What scenarios' and starting points' files end in. No other file is read. */
+export const EXTENSION = ".yaml";
+
 /** Where scenarios and starting points live. */
 const FOLDER = import.meta.dirname;
 
@@ -102,7 +105,8 @@ function readScenario(id: string, folder: string): Scenario {
   });
 }
 
-function readStartingPoint(id: string, folder: string): StartingPoint {
+/** The starting point called `id`. `folder` holds `starting-points/`. */
+export function readStartingPoint(id: string, folder: string): StartingPoint {
   const there = idsIn(join(folder, "starting-points"));
   if (!there.includes(id)) throw new Error(`there's no starting point called "${id}". There are: ${there.join(", ")}`);
   return readFile(folder, `starting-points/${id}.yaml`, startingPointSchema, (file) => ({ id, ...file }));
@@ -121,10 +125,11 @@ function readFile<T, R>(folder: string, path: string, schema: z.ZodType<T>, make
   }
 }
 
-function idsIn(folder: string): string[] {
+/** The ids of the scenarios or starting points in `folder`. */
+export function idsIn(folder: string): string[] {
   if (!existsSync(folder)) return [];
   return readdirSync(folder)
-    .filter((name) => name.endsWith(".yaml"))
-    .map((name) => name.slice(0, -".yaml".length))
+    .filter((name) => name.endsWith(EXTENSION))
+    .map((name) => name.slice(0, -EXTENSION.length))
     .sort();
 }

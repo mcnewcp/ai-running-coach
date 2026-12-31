@@ -33,5 +33,5 @@ export const conversation = defineKind(
     const instead = quote ? `quoted a line that isn't the coach's: ${JSON.stringify(quote)}` : "quoted nothing";
     return finding("unclear", null, `The judge said ${verdict}, but ${instead}`, why);
   },
-  { judged: true },
+  { names: () => ({}), judged: true },
 );
