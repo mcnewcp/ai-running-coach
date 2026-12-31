@@ -1,6 +1,8 @@
 // What a scenario may take, and what it took. A coach stuck in a loop, or a
 // runner who is never done, ends by one of these.
 
+import type { Player } from "./setup";
+
 export type Limits = {
   /** The coach's turns as Claude Code counts them: each tool call, and the reply it ends with. */
   turns: number;
@@ -21,8 +23,8 @@ export type Usage = {
   seconds: number;
   /** Whether a program didn't say what it took, so that it's at least this and can be more. */
   atLeast?: boolean;
-  /** The model the coach's session said it was. */
-  model?: string;
+  /** The model each player said it was on. */
+  models: Partial<Record<Player, string>>;
 };
 
 /** Ends a scenario. The message says which limit it was. */
@@ -46,8 +48,8 @@ export class Meter {
   #coach = 0;
   #others = 0;
   #atLeast = false;
-  /** The model the coach's session said it was. */
-  model: string | undefined;
+  /** The model each player last said it was on. */
+  readonly #models: Usage["models"] = {};
 
   constructor(limits: Limits) {
     this.#limits = limits;
@@ -71,6 +73,11 @@ export class Meter {
     if (dollars === undefined) this.#atLeast = true;
   }
 
+  /** Which model `player` said it was on, or undefined if it didn't say. */
+  addModel(player: Player, model: string | undefined): void {
+    if (model !== undefined) this.#models[player] = model;
+  }
+
   get usage(): Usage {
     const cost = this.#coach + this.#others;
     return {
@@ -78,7 +85,7 @@ export class Meter {
       turns: this.#turns,
       seconds: (performance.now() - this.#started) / 1000,
       ...(this.#atLeast && { atLeast: true }),
-      ...(this.model !== undefined && { model: this.model }),
+      models: { ...this.#models },
     };
   }
 

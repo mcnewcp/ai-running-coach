@@ -81,7 +81,7 @@ describe("a Conversation expectation", () => {
       }),
     );
     expect(outcome.verdict).toBe("unclear");
-    expect(outcome.walkthrough).toContain("| A longer Saturday | ❔ Unclear |");
+    expect(outcome.walkthrough).toContain("| A longer Saturday | ❔ Unclear ⚠️ stand-ins for the coach, the runner and the judge |");
     expect(outcome.walkthrough).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
     expect(outcome.walkthrough).toContain("It could be a question about something else.");
     expect(outcome.walkthrough).toContain(`✅ Passed (conversation, judged): ${NO_REASON}`);

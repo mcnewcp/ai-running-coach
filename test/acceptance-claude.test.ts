@@ -9,6 +9,8 @@ import { runProgram } from "../acceptance/command";
 import { acceptanceRun } from "../acceptance/run";
 import { type Brief, readScenarios } from "../acceptance/scenario";
 import { conversationOf, type Spoken } from "../acceptance/session";
+import { MODEL } from "../acceptance/claude/no-tools";
+import { walkthrough } from "../acceptance/walkthrough";
 import { type Answer, type Call, claudeStandIn, option } from "./claude";
 import { temporaryFolder } from "./temporary-folder";
 
@@ -180,12 +182,12 @@ describe("the real runner", () => {
 
   it("says what the model answers, and what that cost", async () => {
     const { code, reply } = await runner({ says: "The blue ones.\n" });
-    expect(reply).toEqual({ says: "The blue ones.", dollars: 0.01 });
+    expect(reply).toEqual({ says: "The blue ones.", dollars: 0.01, model: expect.stringMatching(/^claude-/) });
     expect(code).toBe(0);
   });
 
   it.each(["DONE", "DONE.", "Thanks!\n\nDONE"])("is done when the model answers %j", async (says) => {
-    expect((await runner({ says })).reply).toEqual({ done: true, dollars: 0.01 });
+    expect((await runner({ says })).reply).toMatchObject({ done: true, dollars: 0.01 });
   });
 
   it("isn't done because the word is in what they say", async () => {
@@ -220,14 +222,14 @@ describe("the real runner", () => {
   it("keeps to the dollars that are left, and says so when they're gone", async () => {
     const { call, reply } = await runner({ result: { subtype: "error_max_budget_usd", is_error: true } }, { ACCEPTANCE_DOLLARS_LEFT: "0.0100" });
     expect(option(call, "--max-budget-usd")).toBe("0.0100");
-    expect(reply).toEqual({ outOf: "dollars", dollars: 0.01 });
+    expect(reply).toMatchObject({ outOf: "dollars", dollars: 0.01 });
   });
 
   it.each([
     // It's stopped before it can say what it cost.
     ["starts with a tool", { init: { tools: ["Read"] }, says: "Hi!" }, "tools it isn't to have (1)", {}],
-    ["can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in", { dollars: 0.01 }],
-    ["ends without a cost", { result: { is_error: true, result: "Overloaded", total_cost_usd: null } }, "Overloaded", {}],
+    ["can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in", { dollars: 0.01, model: MODEL }],
+    ["ends without a cost", { result: { is_error: true, result: "Overloaded", total_cost_usd: null } }, "Overloaded", { model: MODEL }],
   ])("says so if Claude Code %s, and what that cost if it's known", async (_, answer, reason, cost) => {
     expect((await runner(answer)).reply).toEqual({ error: expect.stringContaining(reason), ...cost });
   });
@@ -250,7 +252,7 @@ describe("the real judge", () => {
     ["the verdict alone", JSON.stringify(said)],
     ["the verdict in a code block", `\`\`\`json\n${JSON.stringify(said, null, 2)}\n\`\`\``],
   ])("gives the model's verdict, its quote and its reason, and what it cost, from %s", async (_, says) => {
-    expect((await judge({ says })).verdict).toEqual({ ...said, dollars: 0.01 });
+    expect((await judge({ says })).verdict).toEqual({ ...said, dollars: 0.01, model: MODEL });
   });
 
   it("goes by the statement and the conversation, with no tools", async () => {
@@ -273,12 +275,12 @@ describe("the real judge", () => {
     ["the model says something else", { says: "Yes, it did!" }, "The model's answer wasn't a verdict."],
     ["Claude Code can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in"],
   ])("is unclear if %s", async (_, answer, why) => {
-    expect((await judge(answer)).verdict).toEqual({ verdict: "unclear", why: expect.stringContaining(why), dollars: 0.01 });
+    expect((await judge(answer)).verdict).toEqual({ verdict: "unclear", why: expect.stringContaining(why), dollars: 0.01, model: MODEL });
   });
 
   it("says so when the money is gone", async () => {
     const { verdict } = await judge({ result: { subtype: "error_max_budget_usd", is_error: true } });
-    expect(verdict).toEqual({ outOf: "dollars", dollars: 0.01 });
+    expect(verdict).toMatchObject({ outOf: "dollars", dollars: 0.01 });
   });
 });
 
@@ -289,7 +291,10 @@ it("a scenario can be played by the real programs, each named by its path", asyn
   onTestFinished(() => void vi.unstubAllEnvs());
   const players = { coach: COACH, runner: join(REPO, "acceptance/claude/runner"), coachModel: "claude-a", runnerModel: "claude-b" };
   const [run] = await acceptanceRun(readScenarios(["run-with-its-shoe"]), { ...players, temporary: temporaryFolder("run"), configured: [] });
-  expect(run).toMatchObject({ problem: null, usage: { turns: 3, cost: expect.closeTo(0.22), model: "claude-a" } });
+  expect(run).toMatchObject({ problem: null, usage: { turns: 3, cost: expect.closeTo(0.22), models: { coach: "claude-a", runner: "claude-b" } } });
+  // They're the real ones, so the only thing out of the ordinary is that models were named.
+  expect(walkthrough([run!])).toContain("| ❌ Failed ⚠️ models named for the coach and the runner |");
+  expect(walkthrough([run!])).toContain("- **The coach** was `acceptance/claude/coach`, on claude-a.\n- **The runner** was `acceptance/claude/runner`, on claude-b.\n");
   expect(conversationOf(run!.session)).toEqual([{ speaker: "runner", text: "Hi, I ran 4.2 miles." }, { speaker: "coach", text: "It's recorded." }]);
   expect(claude.calls().map((call) => option(call, "--model"))).toEqual(["claude-b", "claude-a", "claude-b"]);
 });

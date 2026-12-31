@@ -5,6 +5,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { join } from "node:path";
 import { git } from "./git";
 import type { ScenarioRun } from "./run";
+import { oddities } from "./setup";
 import { section } from "./walkthrough";
 
 /** What's kept of a run: what the Walkthrough says of it. */
@@ -14,6 +15,8 @@ export type KeptRun = Pick<ScenarioRun, "verdict"> & {
   usage: ScenarioRun["usage"] | null;
   /** Whether the files it was played with weren't just as in the commit. */
   uncommitted: boolean;
+  /** What was out of the ordinary in how it was played (setup.ts). */
+  oddities: string[];
   /** Its section of the Walkthrough, written when it was played: later code may not read an earlier run. */
   section: string;
 };
@@ -48,7 +51,7 @@ export function keptRuns(checkout: string): KeptRuns {
       const committed = committedAtFirst && asCommitted();
       const keep = (run: ScenarioRun, usage: KeptRun["usage"], uncommitted: boolean) => {
         const { id, name } = run.scenario;
-        const kept: KeptRun = { scenario: { id, name }, verdict: run.verdict, usage, uncommitted, section: section(run) };
+        const kept: KeptRun = { scenario: { id, name }, verdict: run.verdict, usage, uncommitted, oddities: oddities(run.setup), section: section(run) };
         // In one go, for whoever reads the folder meanwhile.
         writeFileSync(`${file}.part`, JSON.stringify(kept, null, 2));
         renameSync(`${file}.part`, file);

@@ -6,6 +6,7 @@ import { runProgram } from "./command";
 import type { Meter } from "./limits";
 
 export type AnsweringProgram = {
+  player: "runner" | "judge";
   program: string;
   /** The folder it works in. */
   folder: string;
@@ -13,8 +14,9 @@ export type AnsweringProgram = {
   model?: string;
 };
 
-/** What any answer can have beside what was asked: what it cost. */
+/** What any answer can have beside what was asked: what it cost, and the model that gave it. */
 const cost = z.object({ dollars: z.number().nonnegative() });
+const by = z.object({ model: z.string() });
 const outOfMoney = z.object({ outOf: z.literal("dollars") });
 
 /**
@@ -23,12 +25,13 @@ const outOfMoney = z.object({ outOf: z.literal("dollars") });
  * program failed. Fails if there's no such answer, with `wanted` to say what
  * it should have been, or if a limit was reached.
  */
-export async function answerOf<T>({ program, folder, model }: AnsweringProgram, question: object, schema: z.ZodType<T>, wanted: string, meter: Meter): Promise<T> {
+export async function answerOf<T>({ player, program, folder, model }: AnsweringProgram, question: object, schema: z.ZodType<T>, wanted: string, meter: Meter): Promise<T> {
   const { left } = meter;
   const env = { ACCEPTANCE_DOLLARS_LEFT: left.dollars.toFixed(4), ...(model && { ACCEPTANCE_MODEL: model }) };
   const { code, output, cutOff } = await runProgram(program, { folder, input: JSON.stringify(question), env, milliseconds: left.milliseconds });
   const printed = parsed(output);
   meter.addDollars(cost.safeParse(printed).data?.dollars);
+  meter.addModel(player, by.safeParse(printed).data?.model);
 
   if (cutOff) meter.end("minutes");
   if (code !== 0) throw new Error(`ended with exit code ${code}`);

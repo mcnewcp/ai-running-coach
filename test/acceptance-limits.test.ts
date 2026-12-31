@@ -28,8 +28,8 @@ describe("what a scenario takes", () => {
   it("is in the Walkthrough: its cost, turns and duration, and the coach's model", async () => {
     // The coach is started twice, for 5 cents and a call and a reply each. The runner is asked 3 times, for a cent.
     const outcome = await run();
-    expect(outcome.usage).toEqual({ cost: expect.closeTo(0.13), turns: 4, seconds: expect.any(Number), model: "stand-in-coach" });
-    expect(outcome.walkthrough).toMatch(/\| ✅ Passed \| \$0\.13 \| 4 \| (under )?\d+s \|/);
+    expect(outcome.usage).toEqual({ cost: expect.closeTo(0.13), turns: 4, seconds: expect.any(Number), models: { coach: "stand-in-coach" } });
+    expect(outcome.walkthrough).toMatch(/\| ✅ Passed .*\| \$0\.13 \| 4 \| (under )?\d+s \|/);
     expect(outcome.walkthrough).toContain("the coach was stand-in-coach");
   });
 

@@ -11,6 +11,7 @@ import { conversation } from "./conversation";
 import { expectations } from "./expectations";
 import { heading } from "./heading";
 import { withoutPrivate } from "./private";
+import { setup } from "./setup";
 import { table } from "./table";
 import { toolCalls } from "./tool-calls";
 
@@ -40,6 +41,7 @@ const OPENING: ((runs: TitledRun[], branch: Branch) => string)[] = [
 /** What each scenario's section is made of, under its title. */
 const PER_SCENARIO: ((run: ScenarioRun) => string)[] = [
   heading,
+  setup,
   brief,
   conversation,
   toolCalls,

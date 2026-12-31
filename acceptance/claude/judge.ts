@@ -62,10 +62,10 @@ const { ACCEPTANCE_MODEL: model, ACCEPTANCE_DOLLARS_LEFT: left } = process.env;
 const question = JSON.parse(readFileSync(0, "utf8")) as Question;
 const answer = (line: object) => console.log(JSON.stringify(line));
 try {
-  const { text, dollars } = await ask({ system: systemFor(question.quoting), prompt: promptFor(question), model, dollars: left });
-  if (text === null) answer({ outOf: "dollars", dollars });
-  else answer({ ...(objectIn(text) ?? { verdict: "unclear", why: "The model's answer wasn't a verdict." }), dollars });
+  const { text, ...took } = await ask({ system: systemFor(question.quoting), prompt: promptFor(question), model, dollars: left });
+  if (text === null) answer({ outOf: "dollars", ...took });
+  else answer({ ...(objectIn(text) ?? { verdict: "unclear", why: "The model's answer wasn't a verdict." }), ...took });
 } catch (error) {
   if (!(error instanceof Stopped)) throw error;
-  answer({ verdict: "unclear", why: error.message, dollars: error.dollars });
+  answer({ verdict: "unclear", why: error.message, ...error.took });
 }

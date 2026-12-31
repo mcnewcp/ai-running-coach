@@ -69,7 +69,7 @@ describe("npm run acceptance", () => {
     expect(output).toContain("✅ Passed: A Run reported with its Shoe");
     expect(output).toContain(walkthrough);
     expect(code).toBe(0);
-    expect(readFileSync(walkthrough, "utf8")).toContain("| A Run reported with its Shoe | ✅ Passed |");
+    expect(readFileSync(walkthrough, "utf8")).toContain("| A Run reported with its Shoe | ✅ Passed ⚠️ stand-ins for the coach and the runner |");
     expect(leftIn(temporary)).toEqual([]);
   });
 
@@ -158,8 +158,12 @@ describe("the runs on the branch's commit", () => {
   const passing = () => withStandIns();
   const failing = () => withStandIns({ ...replaying(recording), coach: shell("exit 3") });
   const written = () => readFileSync(walkthrough, "utf8");
-  /** The Walkthrough's rows, without what the runs took. */
-  const rows = () => [...written().matchAll(/^\| (A Run .*?) \| (.*?) \|/gm)].map(([, title, verdict]) => `${title}: ${verdict}`);
+  /** The Walkthrough's rows, without what the runs took, and without the mark that they all have here. */
+  const rows = () =>
+    [...written().matchAll(/^\| (A Run .*?) \| (.*?) \|/gm)].map(([, title, verdict]) => {
+      expect(verdict).toContain("stand-ins for the coach and the runner");
+      return `${title}: ${verdict!.replace(/( ⚠️|,) stand-ins for the coach and the runner/, "")}`;
+    });
 
   it("are all in the Walkthrough, a rerun beside the earlier one", async () => {
     await start([TRACER, ...failing()]).ended;
@@ -219,6 +223,18 @@ describe("the runs on the branch's commit", () => {
       "A Run reported with its Shoe: ✅ Passed ⚠️ not on the commit alone",
       "A Run once more reported with its Shoe: ✅ Passed ⚠️ not on the commit alone",
     ]);
+  });
+
+  it("say which had other limits or named models, a kept one too", async () => {
+    await start([TRACER, ...passing(), "--max-dollars", "100", "--coach-model", "claude-some-model"]).ended;
+    await start([TRACER, ...passing()]).ended;
+    expect(rows()).toEqual([
+      "A Run reported with its Shoe (run 1 of 2): ✅ Passed, a model named for the coach, other limits",
+      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+    ]);
+    const [, first, second] = written().split(/^## A Run .*$/m);
+    expect(first).toContain("It may take 60 turns, 15 minutes and $100.00.");
+    expect(second).toContain("It may take 60 turns, 15 minutes and $3.00.");
   });
 
   it("include one that was cut off", async () => {

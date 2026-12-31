@@ -1,5 +1,6 @@
 import type { Branch, TitledRun } from ".";
 import type { Usage } from "../run";
+import { oddities } from "../setup";
 import { VERDICTS } from "./markdown";
 
 const COLUMNS = ["Scenario", "Verdict", "Cost", "Turns", "Duration"];
@@ -7,8 +8,8 @@ const COLUMNS = ["Scenario", "Verdict", "Cost", "Turns", "Duration"];
 /** A row per run, to stop reading at when they all passed. A rerun has a row beside the earlier run's. */
 export function table(runs: TitledRun[], { commit }: Branch): string {
   const rows = runs.map(({ title, run }) => {
-    const mark = "uncommitted" in run && run.uncommitted ? " ⚠️ not on the commit alone" : "";
-    return [title, `${VERDICTS[run.verdict]}${mark}`, ...took(run.usage)];
+    const marks = "section" in run ? [...(run.uncommitted ? ["not on the commit alone"] : []), ...run.oddities] : oddities(run.setup);
+    return [title, `${VERDICTS[run.verdict]}${marks.length > 0 ? ` ⚠️ ${marks.join(", ")}` : ""}`, ...took(run.usage)];
   });
   return [
     "## Every run",

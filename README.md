@@ -311,6 +311,7 @@ The Walkthrough has every run made on the commit that's checked out, not only th
 - **A rerun is a new run**, beside the earlier ones of its scenario: "run 1 of 2", "run 2 of 2".
 - **A new commit starts afresh.** Earlier commits' runs stay on disk but aren't shown.
 - **A run on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the command started, when the run began or when it ended. The scenario files are read once, at the start, so every run of a command that started with changes is marked. It's under the commit that was checked out, but it doesn't speak for it.
+- **A run that wasn't played as a verified one is, is marked** the same way: one with a stand-in for the coach, the runner or the judge (any program but those in [`acceptance/claude/`](acceptance/claude/) of the same checkout), a model named on the command line, or other limits than the usual ones. Each run's section says which programs played it, by their path in the repo, on which models and within what limits.
 - **A run that was cut off is kept too**, as failed, with the session as far as the last finished turn. If it was killed outright, only that it began is kept.
 
 They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse --git-common-dir`), a file per scenario played. So they're never committed, all worktrees share them, and they outlast a worktree. Another clone has its own. Without a commit they're marked and go to `no-commit/`, which is in `.scratch/acceptance/runs/` if there's no git repo either. Deleting a commit's folder forgets its runs.
@@ -320,7 +321,7 @@ They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse 
 The run is given a program for each and starts it once per message, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` (see [Limits](#limits)), `ACCEPTANCE_MODEL` if the command names a model for it, and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
 
 - **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, `ACCEPTANCE_TURN` counts the runner's messages from 1, and `ACCEPTANCE_TURNS_LEFT` is how many turns it may still take. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`, whose `num_turns` is for this message and whose `total_cost_usd` is for the whole session so far.
-- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost. Without it, the cost counts as unknown. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
+- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost, and `model`, what gave it. Without `dollars`, the cost counts as unknown. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
 
 If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
 
@@ -332,7 +333,7 @@ A scenario may take 60 turns, 15 minutes and $3, unless `--max-turns`, `--max-mi
 - **Minutes** run from the start of the scenario until its last verdict. A program that's still going is asked to stop (`SIGTERM`) and has 5 seconds to say what it cost. Then it's killed, with all it started.
 - **Dollars** are what the coach, the runner and the judge say they cost, together. They're Claude Code's own estimates, by the API's prices. An answer that's underway when the money runs out is still paid for, so a scenario can end a little over.
 
-The Walkthrough's table has what each run took. All that a program says it cost counts, also if it failed or its answer was no use, and the total never goes down. It has "at least" if a program didn't say, or if the coach's session said less than it had before. The run's own section names the model the coach's session said it was.
+The Walkthrough's table has what each run took. All that a program says it cost counts, also if it failed or its answer was no use, and the total never goes down. It has "at least" if a program didn't say, or if the coach's session said less than it had before.
 
 #### The real coach, runner and judge
 
@@ -366,7 +367,7 @@ Besides the conversation and the expectations, it lists the tools the coach call
 `--judge` is only needed if a scenario has a `conversation` expectation, or a `conduct` one with `before the runner`. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` and perhaps `ACCEPTANCE_MODEL`: it isn't told where the server is, and it's meant to be a model with no tools.
 
 - **On stdin** it gets `{"statement": "…", "quoting": "coach" | "runner", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …]}`: the conversation as the runner saw it, without the tool calls. `quoting` is whose words the statement is about: the runner's for `before the runner`, and otherwise the coach's.
-- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the line that decides it, copied word for word from one message of whoever `quoting` names, Markdown included. For something they should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
+- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the line that decides it, copied word for word from one message of whoever `quoting` names, Markdown included. For something they should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars`, `model` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
 
 **The run checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number, such as "I can" for "I can't" or "22." for "22.5". A verdict whose quote is missing, made up or somebody else's is **unclear**, and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote and the reason. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
 
@@ -374,6 +375,7 @@ Besides the conversation and the expectations, it lists the tools the coach call
 
 - [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command. What a run took (cost, turns and duration) is the `usage` of its `ScenarioRun`.
 - [`limits.ts`](acceptance/limits.ts) has the limits, and counts what a scenario takes.
+- [`setup.ts`](acceptance/setup.ts) says what a scenario was played with, and what's out of the ordinary in that.
 - [`claude/`](acceptance/claude/) has the programs that play the coach, the runner and the judge with Claude Code.
 - [`kept.ts`](acceptance/kept.ts) keeps the runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
 - [`check.ts`](acceptance/check.ts) checks the files without playing them. [`call-problems.ts`](acceptance/call-problems.ts) compares a tool call with the tool's schemas.

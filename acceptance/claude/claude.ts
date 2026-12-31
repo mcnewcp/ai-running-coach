@@ -15,12 +15,12 @@ export type Session = {
 
 /** A session that was stopped, never started or came to nothing. The message goes into the Walkthrough, which is public. */
 export class Stopped extends Error {
-  /** What the session cost all the same, if it said so. */
-  readonly dollars: number | undefined;
+  /** What the session cost all the same, and the model it was on, if it said so. */
+  readonly took: { dollars?: number; model?: string };
 
-  constructor(message: string, dollars?: number) {
+  constructor(message: string, took: Stopped["took"] = {}) {
     super(message);
-    this.dollars = dollars;
+    this.took = took;
   }
 }
 
