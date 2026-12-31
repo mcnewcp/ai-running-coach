@@ -236,7 +236,7 @@ The extraction folder's `vault.json` says what goes into the vault ([`src/import
 
 ### Acceptance Runs
 
-The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session.
+The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session. A spec's scenarios are approved before its code is written. The [`verify`](.claude/skills/verify/SKILL.md) skill plays them, and `implement-spec` marks a pull request ready only once they pass, with the Walkthrough posted on it.
 
 ```sh
 npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [<option>…]
@@ -435,6 +435,7 @@ A few tests go beyond the seam:
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
 - `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn. `test/acceptance-claude.test.ts` tests the programs that use Claude, with a stand-in for Claude Code ([`test/claude.ts`](test/claude.ts)): it shows what they start and what they make of the answer, not that Claude Code keeps to the fence.
 - [`test/acceptance-files.test.ts`](test/acceptance-files.test.ts) checks the scenario files and starting points in the repo (see [Acceptance Runs](#acceptance-runs)), and that the check finds what's wrong with broken ones. When you rename a tool or field, update them too.
+- [`test/verify-skill.test.ts`](test/verify-skill.test.ts) checks that `npm run acceptance` accepts the command the `verify` skill gives, without playing anything.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:
