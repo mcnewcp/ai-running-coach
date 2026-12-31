@@ -1,12 +1,14 @@
 // `npm run acceptance`, as a process of its own, with stand-ins for the coach
 // and the runner. The home directory, the temporary folder and the configured
-// stores are made up too.
+// stores are made up too, and the checkout is a copy: runs are kept with it.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { configuredStores } from "../acceptance/configured";
 import { connectTo, type ThrowawayServer } from "../acceptance/throwaway";
+import { GIT_ENV, type Repo, repoIn } from "./git";
 import { callTool, connect, url } from "./mcp";
 import { replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
@@ -15,6 +17,7 @@ const REPO = join(import.meta.dirname, "..");
 const TRACER = "run-with-its-shoe";
 const recording = JSON.parse(readFileSync(join(REPO, `test/fixtures/sessions/${TRACER}.json`), "utf8")) as Turn[];
 
+let checkout: Repo;
 let folder: string;
 let temporary: string;
 let walkthrough: string;
@@ -24,13 +27,27 @@ beforeEach(() => {
   temporary = join(folder, "tmp");
   mkdirSync(temporary);
   walkthrough = join(folder, "results/walkthrough.md");
+  checkout = checkoutIn(join(folder, "checkout"));
 });
 
-/** Starts the command. `env` is all it has besides PATH, a home directory and a temporary folder. */
-function start(args: string[], env: Record<string, string> = {}) {
+/** A checkout with all the command needs, on a branch that has nothing of its own yet. */
+function checkoutIn(at: string): Repo {
+  for (const part of ["acceptance", "migrations", "service", "src", "package.json", "tsconfig.json"]) {
+    cpSync(join(REPO, part), join(at, part), { recursive: true });
+  }
+  symlinkSync(join(REPO, "node_modules"), join(at, "node_modules"));
+  const repo = repoIn(at);
+  repo.write(".gitignore", "node_modules\n.scratch/\n");
+  repo.commit();
+  repo.git("checkout", "--quiet", "-b", "work");
+  return repo;
+}
+
+/** Starts the command in the checkout. `env` is all it has besides PATH, a home directory and a temporary folder. */
+function start(args: string[], env: Record<string, string> = {}, cwd = checkout.folder) {
   const child = spawn(process.execPath, ["--import", "tsx", "acceptance/main.ts", ...args], {
-    cwd: REPO,
-    env: { PATH: process.env.PATH, HOME: join(folder, "home"), TMPDIR: temporary, ...env },
+    cwd,
+    env: { PATH: process.env.PATH, ...GIT_ENV, HOME: join(folder, "home"), TMPDIR: temporary, ...env },
   });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (data: string) => (output += data));
@@ -52,7 +69,7 @@ describe("npm run acceptance", () => {
     expect(output).toContain("✅ Passed: A Run reported with its Shoe");
     expect(output).toContain(walkthrough);
     expect(code).toBe(0);
-    expect(readFileSync(walkthrough, "utf8")).toMatch(/^# Walkthrough\n\n- ✅ Passed: A Run reported with its Shoe\n/);
+    expect(readFileSync(walkthrough, "utf8")).toContain("| A Run reported with its Shoe | ✅ Passed |");
     expect(leftIn(temporary)).toEqual([]);
   });
 
@@ -83,6 +100,118 @@ describe("npm run acceptance", () => {
     child.kill("SIGTERM");
     expect((await ended).code).toBe(143);
     expect(leftIn(temporary)).toEqual([]);
+  });
+});
+
+describe("the runs on the branch's commit", () => {
+  const passing = () => withStandIns();
+  const failing = () => withStandIns({ ...replaying(recording), coach: shell("exit 3") });
+  const written = () => readFileSync(walkthrough, "utf8");
+  /** The Walkthrough's rows, without what the runs took. */
+  const rows = () => [...written().matchAll(/^\| (A Run .*?) \| (.*?) \|/gm)].map(([, title, verdict]) => `${title}: ${verdict}`);
+
+  it("are all in the Walkthrough, a rerun beside the earlier one", async () => {
+    await start([TRACER, ...failing()]).ended;
+    const { code } = await start([TRACER, ...passing()]).ended;
+    expect(code).toBe(0);
+    expect(rows()).toEqual([
+      "A Run reported with its Shoe (run 1 of 2): ❌ Failed",
+      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+    ]);
+    expect(written()).toContain(checkout.git("rev-parse", "HEAD").slice(0, 7));
+    const [, first, second] = written().split(/^## A Run .*$/m);
+    expect(first).toContain("the coach ended with exit code 3");
+    expect(second).toContain("> It's recorded: 4.2 miles");
+    // The failing coach called nothing. The other's calls, and what they changed, are kept with its run.
+    expect(first).toContain("### The tools the coach called\n\nIt called none.");
+    expect(second).toMatch(/### The tools the coach called\n[^]*log_run[^]*### What changed in the Athlete Record\n[^]*\+ runs: /);
+  });
+
+  it("don't have those of an earlier commit", async () => {
+    await start([TRACER, ...failing()]).ended;
+    checkout.commit();
+    await start([TRACER, ...passing()]).ended;
+    expect(rows()).toEqual(["A Run reported with its Shoe: ✅ Passed"]);
+  });
+
+  it("are marked if the checkout had changes that aren't committed", async () => {
+    checkout.write("notes.txt", "Not committed\n");
+    await start([TRACER, ...passing()]).ended;
+    checkout.git("clean", "--quiet", "--force");
+    await start([TRACER, ...passing()]).ended;
+    expect(rows()).toEqual([
+      "A Run reported with its Shoe (run 1 of 2): ✅ Passed ⚠️ not on the commit alone",
+      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+    ]);
+    const [, first, second] = written().split(/^## A Run .*$/m);
+    expect(first).toContain("Played with changes that aren't in the commit");
+    expect(second).not.toContain("Played with changes");
+  });
+
+  it("are marked if the checkout changed while they were played", async () => {
+    const { coach, runner } = replaying(recording);
+    const editing = shell(`echo Edited > "${join(checkout.folder, "notes.txt")}"; exec "${coach}"`);
+    await start([TRACER, ...withStandIns({ coach: editing, runner })]).ended;
+    expect(rows()).toEqual(["A Run reported with its Shoe: ✅ Passed ⚠️ not on the commit alone"]);
+  });
+
+  it("include one that was cut off", async () => {
+    const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("touch started; exec sleep 60") })]);
+    await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/coach/started"))).toBe(true), 15_000);
+    child.kill("SIGTERM");
+    await ended;
+    expect(rows()).toEqual(["A Run reported with its Shoe: ❌ Failed"]);
+    expect(written()).toContain("The run was cut off");
+    // With the same parts as any other, and the session as far as it got.
+    for (const part of ["The runner's brief", "The conversation", "The tools the coach called", "What changed in the Athlete Record", "Expectations"]) {
+      expect(written()).toContain(`### ${part}\n`);
+    }
+    expect(written()).toContain("> Hi! Just back from my run");
+    expect(written()).toContain("#### Not checked (record)");
+    await start([TRACER, ...passing()]).ended;
+    expect(rows()).toEqual([
+      "A Run reported with its Shoe (run 1 of 2): ❌ Failed",
+      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+    ]);
+  });
+
+  it("don't have one that never began, because a scenario needs a judge and there's none", async () => {
+    const tracer = readFileSync(join(REPO, `acceptance/scenarios/${TRACER}.yaml`), "utf8");
+    checkout.write("acceptance/scenarios/zz-judged.yaml", `${tracer}  - conversation: The coach said that the run is recorded\n`);
+    const { code, output } = await start(passing()).ended;
+    expect(output).toContain("Give --judge");
+    expect(code).toBe(1);
+    expect(existsSync(walkthrough)).toBe(false);
+    expect(existsSync(join(checkout.folder, ".git/acceptance-runs"))).toBe(false);
+  });
+
+  it("include those made in another worktree", async () => {
+    const other = join(folder, "other");
+    checkout.git("worktree", "add", "--quiet", "--detach", other);
+    symlinkSync(join(REPO, "node_modules"), join(other, "node_modules"));
+    await start([TRACER, ...failing()], {}, other).ended;
+    checkout.git("worktree", "remove", "--force", other);
+    await start([TRACER, ...passing()]).ended;
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("leave nothing in the checkout, and nothing about the machine in the Walkthrough", async () => {
+    checkout.write(`acceptance/scenarios/${TRACER}.yaml`, readFileSync(join(REPO, `acceptance/scenarios/${TRACER}.yaml`), "utf8").replace("4 easy miles", "4 miles"));
+    checkout.commit();
+    await start([TRACER, ...failing()]).ended;
+    expect(checkout.git("status", "--porcelain")).toBe("");
+    expect(written()).toMatch(/^# Walkthrough\n\n## Scenarios changed on this branch\n[^]*-.*4 easy miles\.\n[^]*## Every run\n/);
+    expect(written()).not.toContain(folder);
+    expect(written()).not.toContain(hostname());
+  });
+
+  it("are kept, marked, where there's no git repo", async () => {
+    rmSync(join(checkout.folder, ".git"), { recursive: true });
+    await start([TRACER, ...failing()]).ended;
+    await start([TRACER, ...passing()]).ended;
+    expect(rows()).toHaveLength(2);
+    expect(written()).toContain("These runs weren't made on a commit.");
+    expect(written()).toContain("It can't be told whether scenarios changed.");
   });
 });
 

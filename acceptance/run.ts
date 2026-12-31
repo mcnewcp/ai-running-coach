@@ -9,6 +9,16 @@ import { holdSession, type Players, type SessionEvent } from "./session";
 import { type Changes, changesBetween, type Snapshot, takeSnapshot } from "./snapshot";
 import { connectTo } from "./throwaway";
 
+/** What playing a scenario took. */
+export type Usage = {
+  /** In US dollars, or null if the coach didn't tell. */
+  cost: number | null;
+  /** How often the runner spoke, each time for the coach to do a turn. */
+  turns: number;
+  /** From starting the server to having checked the expectations. */
+  seconds: number;
+};
+
 export type ScenarioRun = {
   scenario: Scenario;
   session: SessionEvent[];
@@ -19,6 +29,7 @@ export type ScenarioRun = {
   /** Each expectation with what was found. Empty if there was nothing to check, because the session never began. */
   findings: { expectation: Expectation; finding: Finding }[];
   verdict: Verdict;
+  usage: Usage;
 };
 
 export type RunOptions = Players & {
@@ -28,27 +39,45 @@ export type RunOptions = Players & {
   temporary: string;
   /** The stores to stay out of. */
   configured: ConfiguredStores[];
+  /** Called as each scenario begins, with a function that gives its run as far as it has got, for if it's cut off. */
+  begun?: (soFar: () => ScenarioRun) => void;
 };
 
-export async function acceptanceRun(scenarios: Scenario[], options: RunOptions): Promise<ScenarioRun[]> {
+/** Fails if a scenario needs a judge and there's none. */
+export function requireJudge(scenarios: Scenario[], judge: string | undefined): void {
   const judged = scenarios.filter(({ expectations }) => expectations.some(({ judged }) => judged));
-  if (judged.length > 0 && !options.judge) {
+  if (judged.length > 0 && !judge) {
     throw new Error(`Give --judge, the program that decides Conversation expectations. These scenarios have some: ${judged.map(({ id }) => id).join(", ")}.`);
   }
+}
+
+export async function acceptanceRun(scenarios: Scenario[], options: RunOptions): Promise<ScenarioRun[]> {
+  requireJudge(scenarios, options.judge);
   const runs: ScenarioRun[] = [];
   for (const scenario of scenarios) runs.push(await runScenario(scenario, options));
   return runs;
 }
 
-async function runScenario(scenario: Scenario, { temporary, configured, judge, ...players }: RunOptions): Promise<ScenarioRun> {
+async function runScenario(scenario: Scenario, { temporary, configured, judge, begun, ...players }: RunOptions): Promise<ScenarioRun> {
+  const started = performance.now();
+  const session: SessionEvent[] = [];
+  const findings: ScenarioRun["findings"] = [];
+  let changes: Changes | null = null;
+  const outcome = (problem: string | null): ScenarioRun => {
+    const usage: Usage = {
+      cost: null,
+      turns: session.filter(({ kind }) => kind === "runner").length,
+      seconds: (performance.now() - started) / 1000,
+    };
+    return { scenario, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage };
+  };
+  begun?.(() => outcome("The run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here."));
+
   const server = await startFor(scenario, { temporary, configured });
   try {
     const tools = await connectTo(server);
-    const session: SessionEvent[] = [];
-    const findings: ScenarioRun["findings"] = [];
     let problem: string | null = null;
     let before: Snapshot | null = null;
-    let changes: Changes | null = null;
     try {
       await buildStartingRecord(scenario, tools);
       before = await takeSnapshot(tools);
@@ -73,7 +102,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, .
       }
     }
     await tools.close();
-    return { scenario, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed" };
+    return outcome(problem);
   } finally {
     await server.close();
   }

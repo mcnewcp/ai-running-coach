@@ -6,8 +6,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { configuredStores } from "./configured";
-import { acceptanceRun } from "./run";
+import { scenarioChanges } from "./changes";
+import { configuredStores, refuseConfigured } from "./configured";
+import { keptRuns } from "./kept";
+import { acceptanceRun, requireJudge, type ScenarioRun } from "./run";
 import { readScenarios } from "./scenario";
 import { walkthrough } from "./walkthrough";
 import { summary } from "./walkthrough/summary";
@@ -33,11 +35,34 @@ if (options === "help") {
   console.log(USAGE);
 } else {
   try {
-    const { scenarios, file, ...players } = options;
+    const { scenarios: ids, file, ...players } = options;
     const configured = configuredStores(process.env, CHECKOUT);
-    const runs = await acceptanceRun(readScenarios(scenarios), { ...players, configured, temporary: tmpdir() });
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, walkthrough(runs));
+    // All that refuses a run comes before anything is kept.
+    refuseConfigured(tmpdir(), configured);
+    const scenarios = readScenarios(ids);
+    requireJudge(scenarios, players.judge);
+    const kept = keptRuns(CHECKOUT);
+    const branch = { commit: kept.commit, changes: scenarioChanges(CHECKOUT) };
+    let keep = (_: ScenarioRun) => {};
+    const begun = (soFar: () => ScenarioRun) => {
+      const finish = kept.begin(soFar());
+      // Also when the run is cut off, so that the Walkthrough is never an earlier one that doesn't show it.
+      const cutOff = () => keep(soFar());
+      process.once("exit", cutOff);
+      keep = (run) => {
+        process.off("exit", cutOff);
+        finish(run);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, walkthrough(kept.all(), branch));
+      };
+    };
+
+    const runs: ScenarioRun[] = [];
+    for (const scenario of scenarios) {
+      const [run] = await acceptanceRun([scenario], { ...players, configured, temporary: tmpdir(), begun });
+      runs.push(run!);
+      keep(run!);
+    }
     console.log(`${summary(runs)}\n\nThe Walkthrough is in ${file}`);
     process.exitCode = runs.every(({ verdict }) => verdict === "passed") ? 0 : 1;
   } catch (error) {
