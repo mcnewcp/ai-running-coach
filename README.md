@@ -285,6 +285,16 @@ expectations:
 
 A tool counts as called even if the call failed. `called` with `before` needs both to have happened. `not called` with `before` fails on any call of the tool if what it mustn't come before never happened.
 
+**The tests check every scenario file and starting point** without playing the coach, so CI does too, with no Claude login and no spend. `npx vitest run test/acceptance-files.test.ts` runs only that check. It goes by what's in the two folders, so a new file needs no listing, and it names each file that's wrong and what's wrong with it:
+
+- The file doesn't read as described above, or doesn't end in `.yaml` and would never be played.
+- The starting Athlete Record doesn't build on a throwaway server, or a call in it has an argument the tool would ignore.
+- An expectation names a tool, an argument or an output field the server hasn't got, or a value of the wrong type. `not called: log_rum` would pass whatever the coach did.
+- A `record` expectation's query doesn't run.
+- A `document` expectation or an edit in Obsidian is about a path where no document can be.
+
+It can't tell a well-formed mistake from what was meant: the path of a document that could be there but never will, a date nothing happens on, or an expectation the coach can't meet.
+
 **Each scenario gets a server of its own**, started in the run's process on an empty database and documents folder in the temporary folder. They're removed when the scenario is over, or when the run is cut off. The run refuses to make them in the documents folder or the database's folder that the environment, the checkout's `.env` or the installed service's configuration names, and it takes no server but the one it started.
 
 #### Every run is kept
@@ -324,9 +334,10 @@ Besides the conversation and the expectations, it lists the tools the coach call
 
 - [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command. What a run took (cost, turns and duration) is the `usage` of its `ScenarioRun`.
 - [`kept.ts`](acceptance/kept.ts) keeps the runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
+- [`check.ts`](acceptance/check.ts) checks the files without playing them. [`call-problems.ts`](acceptance/call-problems.ts) compares a tool call with the tool's schemas.
 - [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/conversation.ts`](acceptance/expectations/conversation.ts).
 - [`backup.ts`](acceptance/backup.ts) and [`obsidian.ts`](acceptance/obsidian.ts) stand in for a failing nightly backup and for the runner's edits.
-- [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`.
+- [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`. A kind says which tools and documents its fields name (`names`), for the check.
 - [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.
 
 ### Private data on the development machine
@@ -388,6 +399,7 @@ A few tests go beyond the seam:
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
 - `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn.
+- [`test/acceptance-files.test.ts`](test/acceptance-files.test.ts) checks the scenario files and starting points in the repo (see [Acceptance Runs](#acceptance-runs)), and that the check finds what's wrong with broken ones. When you rename a tool or field, update them too.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:

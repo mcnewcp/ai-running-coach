@@ -17,4 +17,5 @@ export const record = defineKind(
       reason: reasons.join("\n") || undefined,
     };
   },
+  { names: ({ call, contains }) => ({ calls: [{ call, made: true, output: contains }] }) },
 );

@@ -1,14 +1,13 @@
 // An Acceptance Run: each scenario played out once, against a server of its
 // own, and what came of it.
-import { failingBackup } from "./backup";
 import type { ConfiguredStores } from "./configured";
-import { buildStartingRecord } from "./starting-record";
+import { buildStartingRecord, startFor } from "./starting-record";
 import type { Evidence, Expectation, Finding, Verdict } from "./expectations";
 import { judgementOf } from "./judge";
 import type { Scenario } from "./scenario";
 import { holdSession, type Players, type SessionEvent } from "./session";
 import { type Changes, changesBetween, type Snapshot, takeSnapshot } from "./snapshot";
-import { connectTo, startThrowaway } from "./throwaway";
+import { connectTo } from "./throwaway";
 
 /** What playing a scenario took. */
 export type Usage = {
@@ -74,9 +73,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, b
   };
   begun?.(() => outcome("The run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here."));
 
-  const now = scenario.moment.instant;
-  const backup = scenario.lastGoodBackup === null ? null : failingBackup(scenario.lastGoodBackup, now);
-  const server = await startThrowaway({ clock: () => now, temporary, configured, backup });
+  const server = await startFor(scenario, { temporary, configured });
   try {
     const tools = await connectTo(server);
     let problem: string | null = null;

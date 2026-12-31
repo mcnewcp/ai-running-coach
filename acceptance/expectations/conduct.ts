@@ -58,6 +58,12 @@ export const conduct = defineKind(
     };
   },
   {
+    names: ({ called, "not called": notCalled, before, "first result": output }) => ({
+      calls: [
+        ...[called, notCalled].flatMap((call) => (call ? [{ call, made: false, output }] : [])),
+        ...(typeof before === "object" ? [{ call: before, made: false }] : []),
+      ],
+    }),
     problemWith: ({ called, "not called": notCalled, before, "first result": result }) => {
       if ((called === undefined) === (notCalled === undefined)) return "a tool is either called or not called: give one of the two";
       if (notCalled && before === ANYTHING_ELSE) return `"before: ${ANYTHING_ELSE}" goes with a tool that's called`;

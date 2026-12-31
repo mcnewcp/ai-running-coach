@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Judgement, Question } from "../judge";
 import type { SessionEvent } from "../session";
 import type { Tools } from "../throwaway";
+import type { ToolCall } from "../tool-call";
 
 export type Verdict = "passed" | "failed" | "unclear";
 
@@ -26,12 +27,30 @@ export type Finding = {
   reason?: string;
 };
 
+/** A tool call that an expectation names. */
+export type NamedCall = {
+  call: ToolCall;
+  /** Whether checking the expectation makes this very call. If not, the call is one the coach may make, with these arguments among others. */
+  made: boolean;
+  /** What its output must have, if the expectation says so. */
+  output?: Record<string, unknown>;
+};
+
+/** What an expectation names that the server or the Athlete Record must know, or the expectation means nothing. */
+export type Names = {
+  calls: NamedCall[];
+  /** Documents' paths. */
+  documents: string[];
+};
+
 export type Expectation = {
   kind: string;
   /** What must be true, in the words of the scenario. */
   statement: string;
   /** Whether a judge decides it, and not code. */
   judged: boolean;
+  /** The tools and documents it names, for checking a scenario without playing it (../check.ts). */
+  names: Names;
   check(evidence: Evidence): Promise<Finding>;
 };
 
@@ -40,6 +59,8 @@ export type Kind = { name: string; schema: z.ZodType<Expectation> };
 /**
  * Defines a kind of expectation. A scenario writes one as an entry with the
  * kind's name and the statement, and `fields` beside it to check it by.
+ * `names` says which tools and documents the fields name. Every kind has to
+ * give it, because a name nobody checks can be misspelt and pass.
  * `problemWith` says what's wrong with fields that don't go together.
  * `judged` is for a kind that asks the judge.
  */
@@ -48,9 +69,14 @@ export function defineKind<Fields extends z.ZodRawShape>(
   fields: Fields,
   check: (fields: z.infer<z.ZodObject<Fields>>, evidence: Evidence, statement: string) => Promise<Finding>,
   {
+    names,
     judged = false,
     problemWith = () => undefined,
-  }: { judged?: boolean; problemWith?: (fields: z.infer<z.ZodObject<Fields>>) => string | undefined } = {},
+  }: {
+    names: (fields: z.infer<z.ZodObject<Fields>>) => Partial<Names>;
+    judged?: boolean;
+    problemWith?: (fields: z.infer<z.ZodObject<Fields>>) => string | undefined;
+  },
 ): Kind {
   const statement = z.strictObject({ [name]: z.string().trim().min(1) });
   const own = z.strictObject(fields);
@@ -68,7 +94,13 @@ export function defineKind<Fields extends z.ZodRawShape>(
       return z.NEVER;
     }
     const words = String(stated.data[name]);
-    return { kind: name, statement: words, judged, check: (evidence) => check(read.data, evidence, words) };
+    return {
+      kind: name,
+      statement: words,
+      judged,
+      names: { calls: [], documents: [], ...names(read.data) },
+      check: (evidence) => check(read.data, evidence, words),
+    };
   });
   return { name, schema };
 }
