@@ -93,5 +93,5 @@ One playing-out of one or more Acceptance Scenarios: a coaching session between 
 _Avoid_: test run, run (on its own), simulation
 
 **Walkthrough**:
-The report of an Acceptance Run, written for the product owner to read in place of holding the session themselves: each scenario's verdict, the conversation, and the evidence for each expectation.
+The report of an Acceptance Run, written for the product owner to read in place of holding the session themselves: the scenarios that changed, then each run's verdict, conversation, and the evidence for each expectation.
 _Avoid_: test report, transcript, log (a Log is part of the Athlete Record)
