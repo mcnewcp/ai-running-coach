@@ -29,7 +29,7 @@ describe("what a scenario takes", () => {
     // The coach is started twice, for 5 cents and a call and a reply each. The runner is asked 3 times, for a cent.
     const outcome = await run();
     expect(outcome.usage).toEqual({ cost: expect.closeTo(0.13), turns: 4, seconds: expect.any(Number), model: "stand-in-coach" });
-    expect(outcome.walkthrough).toMatch(/\| ✅ Passed \| \$0\.13 \| 4 \| \d+s \|/);
+    expect(outcome.walkthrough).toMatch(/\| ✅ Passed \| \$0\.13 \| 4 \| (under )?\d+s \|/);
     expect(outcome.walkthrough).toContain("the coach was stand-in-coach");
   });
 
@@ -37,6 +37,34 @@ describe("what a scenario takes", () => {
     const call = { type: "assistant", message: { content: [{ type: "tool_use", id: "1", name: "mcp__ai-running-coach__today", input: {} }] } };
     const outcome = await run({ coach: printing(call, "exit 3") });
     expect(outcome.walkthrough).toContain("| at least $0.01 | at least 1 |");
+  });
+
+  /** The recorded coach, but for its last turn: then it prints `result`. */
+  const endingWith = (result: object) => {
+    const { coach } = replaying(recording);
+    return shell(`[ "$ACCEPTANCE_TURN" = 2 ] || exec "${coach}"\ncat > /dev/null\necho '${JSON.stringify({ type: "result", ...result })}'`);
+  };
+
+  it("never goes down: what the coach said that its session cost stays, if it ends with less", async () => {
+    const outcome = await run({ coach: endingWith({ subtype: "error_during_execution", is_error: true, num_turns: 0, total_cost_usd: 0 }) });
+    expect(outcome.problem).toContain("error_during_execution");
+    expect(outcome.usage).toMatchObject({ cost: expect.closeTo(0.07), turns: 2, atLeast: true });
+  });
+
+  it("counts what the coach does say, if it leaves out the other", async () => {
+    expect((await run({ coach: endingWith({ subtype: "success", is_error: false, num_turns: 7 }) })).usage).toMatchObject({ cost: expect.closeTo(0.08), turns: 9, atLeast: true });
+    expect((await run({ coach: endingWith({ subtype: "success", is_error: false, total_cost_usd: 0.4 }) })).usage).toMatchObject({ cost: expect.closeTo(0.43), turns: 2, atLeast: true });
+  });
+
+  it.each([
+    ["didn't say what an answer cost", { says: "Hi!" }, "", { cost: null, atLeast: true }],
+    ["said it, but ended with an error", { says: "Hi!", dollars: 0.25 }, "exit 3", { cost: 0.25 }],
+    ["said it, but nothing else that's of use", { hello: "Hi!", dollars: 0.25 }, "", { cost: 0.25 }],
+    ["said that it cost less than nothing", { says: "Hi!", dollars: -1 }, "", { cost: null, atLeast: true }],
+  ])("has all that's known if the runner %s", async (_, line, then, usage) => {
+    const outcome = await run({ runner: printing(line, then), coach: printing({ type: "result", subtype: "success", is_error: false, num_turns: 1, total_cost_usd: 0 }), limits: { turns: 1 } });
+    expect(outcome.usage).toMatchObject(usage);
+    expect(outcome.usage.atLeast ?? false).toBe("atLeast" in usage);
   });
 });
 
@@ -98,6 +126,15 @@ describe("a limit", () => {
 
     it("counts what the judge costs too", async () => {
       expect(await judging(printing({ ...verdict, dollars: 0.5 }))).toMatchObject({ verdict: "passed", usage: { cost: expect.closeTo(0.63) } });
+    });
+
+    it.each([
+      ["gives a verdict there isn't", { verdict: "maybe", dollars: 0.5 }, { cost: expect.closeTo(0.63) }, false],
+      ["doesn't say what its verdict cost", verdict, { cost: expect.closeTo(0.13) }, true],
+    ])("counts all that's known if the judge %s", async (_, line, usage, atLeast) => {
+      const outcome = await judging(printing(line));
+      expect(outcome.usage).toMatchObject(usage);
+      expect(outcome.usage.atLeast ?? false).toBe(atLeast);
     });
 
     it.each([

@@ -47,5 +47,5 @@ try {
   else answer({ says: text.trim(), dollars });
 } catch (error) {
   if (!(error instanceof Stopped)) throw error;
-  answer({ error: error.message });
+  answer({ error: error.message, dollars: error.dollars });
 }

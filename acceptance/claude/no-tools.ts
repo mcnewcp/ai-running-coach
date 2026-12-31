@@ -16,15 +16,15 @@ export type Question = {
   dollars?: string;
 };
 
-/** What it said, or null if it ran out of money, and what it cost. */
-export type Answer = { text: string | null; dollars: number };
+/** What it said, or null if it ran out of money, and what it cost if Claude Code said so. */
+export type Answer = { text: string | null; dollars?: number };
 
 const result = z.object({
   type: z.literal("result"),
   subtype: z.string(),
   is_error: z.boolean(),
   result: z.string().optional(),
-  total_cost_usd: z.number(),
+  total_cost_usd: z.number().nullish(),
 });
 
 /** Asks a model, from the empty folder this program works in. */
@@ -45,7 +45,9 @@ export async function ask({ system, prompt, model = MODEL, dollars }: Question):
     end = result.safeParse(JSON.parse(line)).data ?? end;
   });
   if (!end) throw new Stopped("Claude Code ended without an answer");
-  if (end.subtype === "error_max_budget_usd") return { text: null, dollars: end.total_cost_usd };
-  if (end.is_error || end.result === undefined) throw new Stopped(`Claude Code ended with an error (${end.subtype}): ${end.result ?? ""}`);
-  return { text: end.result, dollars: end.total_cost_usd };
+  const { subtype, is_error, result: text } = end;
+  const cost = end.total_cost_usd ?? undefined;
+  if (subtype === "error_max_budget_usd") return { text: null, dollars: cost };
+  if (is_error || text === undefined) throw new Stopped(`Claude Code ended with an error (${subtype}): ${text ?? ""}`, cost);
+  return { text, dollars: cost };
 }

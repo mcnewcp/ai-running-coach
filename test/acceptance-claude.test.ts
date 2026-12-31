@@ -224,10 +224,12 @@ describe("the real runner", () => {
   });
 
   it.each([
-    ["starts with a tool", { init: { tools: ["Read"] }, says: "Hi!" }, "tools it isn't to have (1)"],
-    ["can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in"],
-  ])("says so if Claude Code %s", async (_, answer, reason) => {
-    expect((await runner(answer)).reply).toEqual({ error: expect.stringContaining(reason) });
+    // It's stopped before it can say what it cost.
+    ["starts with a tool", { init: { tools: ["Read"] }, says: "Hi!" }, "tools it isn't to have (1)", {}],
+    ["can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in", { dollars: 0.01 }],
+    ["ends without a cost", { result: { is_error: true, result: "Overloaded", total_cost_usd: null } }, "Overloaded", {}],
+  ])("says so if Claude Code %s, and what that cost if it's known", async (_, answer, reason, cost) => {
+    expect((await runner(answer)).reply).toEqual({ error: expect.stringContaining(reason), ...cost });
   });
 });
 
@@ -271,7 +273,7 @@ describe("the real judge", () => {
     ["the model says something else", { says: "Yes, it did!" }, "The model's answer wasn't a verdict."],
     ["Claude Code can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in"],
   ])("is unclear if %s", async (_, answer, why) => {
-    expect((await judge(answer)).verdict).toMatchObject({ verdict: "unclear", why: expect.stringContaining(why) });
+    expect((await judge(answer)).verdict).toEqual({ verdict: "unclear", why: expect.stringContaining(why), dollars: 0.01 });
   });
 
   it("says so when the money is gone", async () => {

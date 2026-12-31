@@ -320,7 +320,7 @@ They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse 
 The run is given a program for each and starts it once per message, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` (see [Limits](#limits)), `ACCEPTANCE_MODEL` if the command names a model for it, and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
 
 - **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, `ACCEPTANCE_TURN` counts the runner's messages from 1, and `ACCEPTANCE_TURNS_LEFT` is how many turns it may still take. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`, whose `num_turns` is for this message and whose `total_cost_usd` is for the whole session so far.
-- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
+- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost. Without it, the cost counts as unknown. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
 
 If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
 
@@ -332,7 +332,7 @@ A scenario may take 60 turns, 15 minutes and $3, unless `--max-turns`, `--max-mi
 - **Minutes** run from the start of the scenario until its last verdict. A program that's still going is asked to stop (`SIGTERM`) and has 5 seconds to say what it cost. Then it's killed, with all it started.
 - **Dollars** are what the coach, the runner and the judge say they cost, together. They're Claude Code's own estimates, by the API's prices. An answer that's underway when the money runs out is still paid for, so a scenario can end a little over.
 
-The Walkthrough's table has what each run took, with "at least" if a program ended without saying what it cost. The run's own section names the model the coach's session said it was.
+The Walkthrough's table has what each run took. All that a program says it cost counts, also if it failed or its answer was no use, and the total never goes down. It has "at least" if a program didn't say, or if the coach's session said less than it had before. The run's own section names the model the coach's session said it was.
 
 #### The real coach, runner and judge
 
@@ -377,6 +377,7 @@ Besides the conversation and the expectations, it lists the tools the coach call
 - [`claude/`](acceptance/claude/) has the programs that play the coach, the runner and the judge with Claude Code.
 - [`kept.ts`](acceptance/kept.ts) keeps the runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
 - [`check.ts`](acceptance/check.ts) checks the files without playing them. [`call-problems.ts`](acceptance/call-problems.ts) compares a tool call with the tool's schemas.
+- [`answer.ts`](acceptance/answer.ts) starts the runner's and the judge's programs, reads what they answer and counts what it cost.
 - [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/judged.ts`](acceptance/expectations/judged.ts).
 - [`backup.ts`](acceptance/backup.ts) and [`obsidian.ts`](acceptance/obsidian.ts) stand in for a failing nightly backup and for the runner's edits.
 - [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`. A kind says which tools and documents its fields name (`names`), for the check.

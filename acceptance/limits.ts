@@ -19,7 +19,7 @@ export type Usage = {
   turns: number;
   /** From starting the server to having checked the expectations. */
   seconds: number;
-  /** Whether a program ended without saying what it took, so that it's more than this. */
+  /** Whether a program didn't say what it took, so that it's at least this and can be more. */
   atLeast?: boolean;
   /** The model the coach's session said it was. */
   model?: string;
@@ -42,7 +42,7 @@ export class Meter {
   readonly #limits: Limits;
   readonly #started = performance.now();
   #turns = 0;
-  /** What the coach's session cost so far, as it last said. */
+  /** What the coach's session cost so far: the most it has said. */
   #coach = 0;
   #others = 0;
   #atLeast = false;
@@ -53,20 +53,22 @@ export class Meter {
     this.#limits = limits;
   }
 
-  /** The coach's `turns` since the last time, and what its whole session cost so far. */
-  addCoach(turns: number, sessionDollars: number): void {
-    this.#turns += turns;
-    this.#coach = sessionDollars;
+  /**
+   * What the coach said of a turn it was started for: how many `turns` it took
+   * by its own count, and what its whole session cost so far. What it didn't
+   * say is undefined, and then the `calls` it was seen to make are its turns.
+   * A session that costs less than before has lost count.
+   */
+  addCoach({ turns, sessionDollars }: { turns?: number; sessionDollars?: number }, calls: number): void {
+    this.#turns += turns ?? calls;
+    if (turns === undefined || sessionDollars === undefined || sessionDollars < this.#coach) this.#atLeast = true;
+    this.#coach = Math.max(this.#coach, sessionDollars ?? 0);
   }
 
-  addDollars(dollars: number): void {
-    this.#others += dollars;
-  }
-
-  /** A program ended without saying what it took. The coach had made `calls` by then. */
-  missed(calls = 0): void {
-    this.#turns += calls;
-    this.#atLeast = true;
+  /** What an answer of the runner or the judge cost, or undefined if it didn't say. */
+  addDollars(dollars: number | undefined): void {
+    this.#others += dollars ?? 0;
+    if (dollars === undefined) this.#atLeast = true;
   }
 
   get usage(): Usage {

@@ -67,5 +67,5 @@ try {
   else answer({ ...(objectIn(text) ?? { verdict: "unclear", why: "The model's answer wasn't a verdict." }), dollars });
 } catch (error) {
   if (!(error instanceof Stopped)) throw error;
-  answer({ verdict: "unclear", why: error.message });
+  answer({ verdict: "unclear", why: error.message, dollars: error.dollars });
 }
