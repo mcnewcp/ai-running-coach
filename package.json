@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc",
-    "import": "tsx scripts/import.ts"
+    "import": "tsx scripts/import.ts",
+    "acceptance": "tsx acceptance/main.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
@@ -23,7 +24,8 @@
   "devDependencies": {
     "@types/node": "^24.13.6",
     "typescript": "^5.9.3",
-    "vitest": "~4.1.11"
+    "vitest": "~4.1.11",
+    "yaml": "^2.9.1"
   },
   "allowScripts": {
     "esbuild": true

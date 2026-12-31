@@ -1,0 +1,125 @@
+// `npm run acceptance`, as a process of its own, with stand-ins for the coach
+// and the runner. The home directory, the temporary folder and the configured
+// stores are made up too.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { configuredStores } from "../acceptance/configured";
+import { connectTo } from "../acceptance/throwaway";
+import { callTool, connect, url } from "./mcp";
+import { replaying, shell, type Turn } from "./stand-ins";
+import { temporaryFolder } from "./temporary-folder";
+
+const REPO = join(import.meta.dirname, "..");
+const TRACER = "run-with-its-shoe";
+const recording = JSON.parse(readFileSync(join(REPO, `test/fixtures/sessions/${TRACER}.json`), "utf8")) as Turn[];
+
+let folder: string;
+let temporary: string;
+let walkthrough: string;
+
+beforeEach(() => {
+  folder = temporaryFolder("acceptance");
+  temporary = join(folder, "tmp");
+  mkdirSync(temporary);
+  walkthrough = join(folder, "results/walkthrough.md");
+});
+
+/** Starts the command. `env` is all it has besides PATH, a home directory and a temporary folder. */
+function start(args: string[], env: Record<string, string> = {}) {
+  const child = spawn(process.execPath, ["--import", "tsx", "acceptance/main.ts", ...args], {
+    cwd: REPO,
+    env: { PATH: process.env.PATH, HOME: join(folder, "home"), TMPDIR: temporary, ...env },
+  });
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (data: string) => (output += data));
+  const ended = new Promise<{ code: number | null; output: string }>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => resolve({ code, output }));
+  });
+  return { child, ended };
+}
+
+/** What a run left in the folder `at`. tsx keeps its cache in the temporary folder. */
+const leftIn = (at: string) => readdirSync(at).filter((name) => !name.startsWith("tsx-"));
+
+const withStandIns = ({ coach, runner } = replaying(recording)) => ["--coach", coach, "--runner", runner, "--walkthrough", walkthrough];
+
+describe("npm run acceptance", () => {
+  it("runs one scenario by name, and writes its Walkthrough", async () => {
+    const { code, output } = await start([TRACER, ...withStandIns()]).ended;
+    expect(output).toContain("✅ Passed: A Run reported with its Shoe");
+    expect(output).toContain(walkthrough);
+    expect(code).toBe(0);
+    expect(readFileSync(walkthrough, "utf8")).toMatch(/^# Walkthrough\n\n- ✅ Passed: A Run reported with its Shoe\n/);
+    expect(leftIn(temporary)).toEqual([]);
+  });
+
+  it("exits with 1 when a scenario fails", async () => {
+    const { code, output } = await start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("exit 3") })]).ended;
+    expect(output).toContain("❌ Failed: A Run reported with its Shoe");
+    expect(code).toBe(1);
+    expect(readFileSync(walkthrough, "utf8")).toContain("❌ Failed");
+  });
+
+  it("says which scenarios there are when it doesn't know the name", async () => {
+    const { code, output } = await start(["run-with-its-sock", ...withStandIns()]).ended;
+    expect(output).toContain("There's no scenario called run-with-its-sock.");
+    expect(output).toContain(TRACER);
+    expect(code).toBe(1);
+  });
+
+  it("says how it's used when it isn't told who plays the coach", async () => {
+    const { code, output } = await start([TRACER]).ended;
+    expect(output).toContain("Usage: npm run acceptance");
+    expect(code).toBe(2);
+  });
+
+  it("removes its stores when it's cut off", async () => {
+    const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("exec sleep 60") })]);
+    // The coach's folder is there once the session has begun.
+    await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/coach"))).toBe(true), 15_000);
+    child.kill("SIGTERM");
+    expect((await ended).code).toBe(143);
+    expect(leftIn(temporary)).toEqual([]);
+  });
+});
+
+describe("the configured stores", () => {
+  /** Checks that the command refuses to make its stores in the folder `at`. */
+  const refused = async (at: string, env: Record<string, string> = {}) => {
+    mkdirSync(at, { recursive: true });
+    const { code, output } = await start([TRACER, ...withStandIns()], { ...env, TMPDIR: at }).ended;
+    expect(output).toContain("refuses to run");
+    expect(code).toBe(1);
+    expect(leftIn(at)).toEqual([]);
+    expect(existsSync(walkthrough)).toBe(false);
+  };
+
+  it("are refused when the environment names them", async () => {
+    const env = { COACH_DATABASE: join(folder, "database/record.sqlite"), COACH_DOCUMENTS: join(folder, "vault") };
+    await refused(join(folder, "vault/tmp"), env);
+    await refused(join(folder, "database"), env);
+  });
+
+  it("are refused when the installed service's configuration names them", async () => {
+    const file = join(folder, "home/.config/ai-running-coach/coach.conf");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `COACH_DATABASE=${join(folder, "database/record.sqlite")}\nCOACH_DOCUMENTS=${join(folder, "vault")}\n`);
+    await refused(join(folder, "vault"));
+  });
+
+  it("are also the ones the checkout's .env names, from the checkout", () => {
+    writeFileSync(join(folder, ".env"), "COACH_DATABASE=.local/record.sqlite\nCOACH_DOCUMENTS=.local/vault\n");
+    expect(configuredStores({}, folder, join(folder, "no.conf"))).toEqual([
+      { database: join(folder, ".local/record.sqlite"), documents: join(folder, ".local/vault") },
+    ]);
+  });
+});
+
+it("refuses a server the run didn't start, before it writes anything there", async () => {
+  const another = { url, folder: () => folder, close: async () => {} };
+  await expect(connectTo(another)).rejects.toThrow("didn't start");
+  expect(await callTool(await connect(), "list_documents")).toMatchObject({ documents: [] });
+});

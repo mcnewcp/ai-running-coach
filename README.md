@@ -21,6 +21,7 @@ A TypeScript server on Node.js serves the MCP tools over Streamable HTTP on `/mc
 - [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts), and [`src/address.ts`](src/address.ts) for where to listen, which `coach` reads too), opens the stores and starts serving.
 - [`src/backup-state.ts`](src/backup-state.ts): the nightly backup's report on itself, and the warning made from it. `coach` writes the report, and both `coach` and the server read it.
 - [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it, and does the same for the coach's VM.
+- [`acceptance/`](acceptance/): Acceptance Scenarios, and the command that plays them (see [Acceptance Runs](#acceptance-runs)). The server doesn't use it.
 
 ### Running the server
 
@@ -233,6 +234,41 @@ The extraction folder's `vault.json` says what goes into the vault ([`src/import
 
 [`test/fixtures/archive/`](test/fixtures/archive/) is a synthetic archive with the same shape.
 
+### Acceptance Runs
+
+The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session.
+
+```sh
+npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--walkthrough <file>]
+```
+
+Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. The command exits 0 if every scenario passed, 2 if the command line is wrong, and 1 for anything else.
+
+**A scenario** is one YAML file in [`acceptance/scenarios/`](acceptance/scenarios/), to be read without knowing the code. [`run-with-its-shoe.yaml`](acceptance/scenarios/run-with-its-shoe.yaml) is an example. All of it is synthetic. It has:
+
+- `name`, and `where the runner stands` in words.
+- `day` (with its weekday, which has to be right), `time` and `home timezone`. It's always that moment for the server.
+- `starting point`: the made-up Athlete Record it builds on, a file in [`acceptance/starting-points/`](acceptance/starting-points/). `added to the record` is what the scenario adds. Both are lists of tool calls, each a tool's name with its arguments under it. The Runner Profile they write has to have the scenario's Home Timezone.
+- `the runner`: the brief the simulated runner goes by. Who they are (`is`), what they want (`wants`), what they know (`knows`), what they don't offer (`says only when asked`) and when they're finished (`is done when`).
+- `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by. `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
+
+**Each scenario gets a server of its own**, started in the run's process on an empty database and documents folder in the temporary folder. They're removed when the scenario is over, or when the run is cut off. The run refuses to make them in the documents folder or the database's folder that the environment, the checkout's `.env` or the installed service's configuration names, and it takes no server but the one it started.
+
+#### The coach and the runner are programs
+
+The run is given a program for each and starts it once per turn, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME` and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
+
+- **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, and `ACCEPTANCE_TURN` counts its turns from 1. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`.
+- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first.
+
+If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
+
+#### The code
+
+- [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command.
+- [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`.
+- [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.
+
 ### Private data on the development machine
 
 The runner's home server ([ADR 0005](docs/adr/0005-athlete-record-on-the-runners-home-server.md)) also holds another project's private data and the runner's real Obsidian vault. The installed service is confined to its own folders, but a development session runs as the runner's own user and could reach all of it. So:
@@ -291,6 +327,7 @@ A few tests go beyond the seam:
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
+- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:
