@@ -82,7 +82,7 @@ How to present a workout:
 
 ### After a Run or session
 
-1. Collect what's missing: distance, time, heart rate, the Shoe worn, how it felt, any change made mid-run, and pain ratings. If they didn't say which Shoe they wore, ask before you record anything, and wait for the answer.
+1. Collect what's missing: distance, time, heart rate, the Shoe worn, how it felt, any change made mid-run, and pain ratings. For a Run, if they didn't say which Shoe they wore, ask before you record anything, and wait for the answer.
 2. Log it at once, without waiting for anything else that's missing:
    - A Run: `log_run`, leaving out anything not reported. If the Shoe is a new pair, `add_shoe` first.
    - A gym session: `log_strength_session`, one entry per exercise.
