@@ -49,6 +49,18 @@ describe("a scenario file that's wrong", () => {
     ["has a time the clocks skip", { ...valid, day: "Sunday 2028-03-12", time: "02:30" }, /time: the clocks skip 02:30/],
     ["has a timezone that isn't one", { ...valid, "home timezone": "CST" }, /home timezone: "CST" isn't an IANA timezone/],
     ["names no starting point there is", { ...valid, "starting point": "off-road" }, /no starting point called "off-road". There are: .*race-build/],
+    ["doesn't say how old the last good backup is", { ...valid, "last good backup": "a while ago" }, /last good backup: write how many days ago/],
+    ["has a last good backup from today", { ...valid, "last good backup": "0 days ago" }, /last good backup: write how many days ago/],
+    [
+      "has an edit at a point there isn't",
+      { ...valid, "edits in Obsidian": [{ document: "Log.md", when: "later", "adds the line": "Hi" }] },
+      /edits in Obsidian > 0 > when: write "the coach first writes to it"/,
+    ],
+    [
+      "has an edit of what can't be a document",
+      { ...valid, "edits in Obsidian": [{ document: "../Log.md", when: "the coach first writes to it", "adds the line": "Hi" }] },
+      /edits in Obsidian > 0 > document: "..\/Log.md" is not a valid document path/,
+    ],
     ["expects nothing", { ...valid, expectations: [] }, /expectations: /],
     ["has a kind of expectation there isn't", { ...valid, expectations: [{ hope: "It went well" }] }, /expectations > 0: an expectation is one of these kinds: record/],
     ["leaves out what a kind needs", { ...valid, expectations: [{ record: "No Run", contains: {} }] }, /expectations > 0 > call: /],
