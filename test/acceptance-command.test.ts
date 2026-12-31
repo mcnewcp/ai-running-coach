@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { configuredStores } from "../acceptance/configured";
-import { connectTo } from "../acceptance/throwaway";
+import { connectTo, type ThrowawayServer } from "../acceptance/throwaway";
 import { callTool, connect, url } from "./mcp";
 import { replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
@@ -119,7 +119,7 @@ describe("the configured stores", () => {
 });
 
 it("refuses a server the run didn't start, before it writes anything there", async () => {
-  const another = { url, folder: () => folder, close: async () => {} };
+  const another = { url, folder: () => folder, close: async () => {} } as Partial<ThrowawayServer> as ThrowawayServer;
   await expect(connectTo(another)).rejects.toThrow("didn't start");
   expect(await callTool(await connect(), "list_documents")).toMatchObject({ documents: [] });
 });

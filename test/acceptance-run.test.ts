@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { acceptanceRun, type RunOptions } from "../acceptance/run";
 import { readScenarios, type Scenario } from "../acceptance/scenario";
+import type { SessionEvent } from "../acceptance/session";
 import { walkthrough } from "../acceptance/walkthrough";
-import { replaying, shell, type Turn } from "./stand-ins";
+import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
 const ACCEPTANCE = join(import.meta.dirname, "../acceptance");
@@ -92,6 +93,86 @@ describe("a Record expectation", () => {
     const outcome = await run(changed({ expectations: [runToday([[4.2]]), runToday([[9]])] }));
     expect(outcome.findings.map(({ finding }) => finding.verdict)).toEqual(["passed", "failed"]);
     expect(outcome.verdict).toBe("failed");
+  });
+});
+
+describe("a scenario whose nightly backup needs attention", () => {
+  const goodMorning: Turn[] = [{ runner: "Good morning!", coach: [{ calls: "get_coaching_context" }, { says: "Your backup needs a look." }] }];
+  /** What the coach was told about the backup, in a scenario with `changes`. */
+  const warned = async (changes: Record<string, unknown>) => {
+    const { session, problem, walkthrough } = await run(changed({ expectations: [runToday([])], ...changes }), replaying(goodMorning));
+    expect(problem).toBeNull();
+    const call = session.find((event) => event.kind === "call");
+    return { warning: (call?.result?.output as { backupWarning: string | null }).backupWarning, walkthrough };
+  };
+
+  it("has the coach told so at the start of the session, counting from the scenario's day", async () => {
+    const { warning, walkthrough } = await warned({ "last good backup": "5 days ago" });
+    expect(warning).toMatch(/^The last nightly backup of the Athlete Record failed\. The last good one was 5 days ago\./);
+    expect(walkthrough).toContain("**The nightly backup:** it has failed since the last good one, 5 days ago.");
+  });
+
+  it("is told apart from one that says nothing about the backup", async () => {
+    const { warning, walkthrough } = await warned({});
+    expect(warning).toBeNull();
+    expect(walkthrough).not.toContain("The nightly backup");
+  });
+});
+
+describe("a scenario in which the runner edits a document in Obsidian", () => {
+  const LOG = "Programs/2027-12-spring-half/Logs/2028-01-10-week-03.md";
+  const LINE = "Calves a bit tight on the stairs. **Ask about it!**";
+  const before = "# Week 3\n\n- Tuesday: 4 miles.";
+  const entry = "- Wednesday: 4.2 easy miles.";
+  const scenario = (changes: Record<string, unknown> = {}) =>
+    changed({
+      "added to the record": [{ write_document: { path: LOG, content: before, create_only: true } }],
+      "edits in Obsidian": [{ document: LOG, when: "the coach first writes to it", "adds the line": LINE }],
+      expectations: [{ record: "The Log has both", call: { read_document: { path: LOG } }, contains: { content: `${before}\n${LINE}\n${entry}\n` } }],
+      ...changes,
+    });
+  const read = { calls: "read_document", with: { path: LOG } };
+  const write = (content: string) => ({ calls: "write_document", with: { path: LOG, content, expected_version: AS_LAST_SEEN } });
+  /** The coach does `steps` in the one turn there is. */
+  const coachDoes = (...steps: Turn["coach"]) => replaying([{ runner: "I ran 4.2 miles.", coach: [...steps, { says: "It's in your Log." }] }]);
+  const resultsOf = (session: SessionEvent[]) => session.flatMap((event) => (event.kind === "call" ? [event.result?.output] : []));
+
+  it("makes the edit after the coach has read the document and before its first write, which is refused as a conflict", async () => {
+    const coach = coachDoes(read, read, write(`${before}\n${entry}\n`), write(`${before}\n${LINE}\n${entry}\n`));
+    const { session, problem, verdict } = await run(scenario(), coach);
+    expect(problem).toBeNull();
+    expect(resultsOf(session)).toMatchObject([
+      { content: before },
+      { content: before },
+      { status: "conflict", content: `${before}\n${LINE}\n` },
+      { status: "written" },
+    ]);
+    expect(verdict).toBe("passed");
+  });
+
+  it("leaves the coach's writes to other documents alone", async () => {
+    const other = { calls: "write_document", with: { path: "Resources/shoes.md", content: "Blue and green.", create_only: true } };
+    const { session } = await run(scenario(), coachDoes(read, other, write(`${before}\n${entry}\n`)));
+    expect(resultsOf(session)).toMatchObject([{}, { status: "written" }, { status: "conflict" }]);
+  });
+
+  it("makes the document if it isn't there, as the coach is about to", async () => {
+    const create = { calls: "write_document", with: { path: LOG, content: entry, create_only: true } };
+    const { session } = await run(scenario({ "added to the record": [] }), coachDoes(create));
+    expect(resultsOf(session)).toMatchObject([{ status: "conflict", content: `${LINE}\n` }]);
+  });
+
+  it("fails if the edit was never made, and says why", async () => {
+    const content = { record: "The Log is as it was", call: { read_document: { path: LOG } }, contains: { content: before } };
+    const outcome = await run(scenario({ expectations: [content] }), coachDoes(read));
+    expect(outcome.findings[0]!.finding.verdict).toBe("passed");
+    expect(outcome.verdict).toBe("failed");
+    expect(outcome.walkthrough).toContain(`The runner never edited ${LOG} in Obsidian, because the coach never wrote to it.`);
+  });
+
+  it("has the edit in its Walkthrough", async () => {
+    const { walkthrough } = await run(scenario(), coachDoes(read));
+    expect(walkthrough).toContain(`**What they edit in Obsidian:**\n\n- \`${LOG}\`, when the coach first writes to it. They add the line: ${LINE}`);
   });
 });
 

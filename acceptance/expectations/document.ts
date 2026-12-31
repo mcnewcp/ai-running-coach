@@ -27,6 +27,8 @@ export const document = defineKind(
       reason: met || contains === undefined || text === null ? undefined : "The document doesn't have that text in it, word for word",
     };
   },
-  ({ exists, contains }) =>
-    (exists === undefined) === (contains === undefined) ? "a document either exists or contains something: give one of the two" : undefined,
+  {
+    problemWith: ({ exists, contains }) =>
+      (exists === undefined) === (contains === undefined) ? "a document either exists or contains something: give one of the two" : undefined,
+  },
 );

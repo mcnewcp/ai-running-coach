@@ -9,7 +9,7 @@ import { stringify } from "yaml";
 import { acceptanceRun } from "../acceptance/run";
 import { readScenarios } from "../acceptance/scenario";
 import { walkthrough } from "../acceptance/walkthrough";
-import { replaying, shell, type Turn } from "./stand-ins";
+import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
 const PLAN = "Programs/2027-12-spring-half/Plans/2027-12-27-base.md";
@@ -20,7 +20,7 @@ const LOG_TEXT = `# Week 3\n\n- Tuesday: 4 easy miles.\n${Array.from({ length: 2
 const versionOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 32);
 
 /** A scenario with these expectations. The runner has a Log for the week. */
-function scenario(expectations: object[]) {
+function scenario(expectations: object[], more: object = {}) {
   const folder = temporaryFolder("scenarios");
   cpSync(join(import.meta.dirname, "../acceptance/starting-points"), join(folder, "starting-points"), { recursive: true });
   mkdirSync(join(folder, "scenarios"));
@@ -34,6 +34,7 @@ function scenario(expectations: object[]) {
     "added to the record": [{ write_document: { path: LOG, content: LOG_TEXT, create_only: true } }],
     "the runner": { is: "Back from a run.", wants: "To have it recorded.", "is done when": "It is." },
     expectations,
+    ...more,
   };
   writeFileSync(join(folder, "scenarios/session.yaml"), stringify(file));
   return readScenarios(["session"], folder)[0]!;
@@ -44,9 +45,9 @@ type Coach = Turn["coach"][];
 const quiet: Coach = [[{ says: "Hello." }]];
 
 /** Plays a session in which the coach does this, and checks the expectations. */
-async function play(expectations: object[], coach: Coach = quiet) {
+async function play(expectations: object[], coach: Coach = quiet, more: object = {}) {
   const turns = coach.map((steps, index) => ({ runner: `Message ${index + 1}`, coach: steps }));
-  const runs = await acceptanceRun([scenario(expectations)], { ...replaying(turns), temporary: temporaryFolder("run"), configured: [] });
+  const runs = await acceptanceRun([scenario(expectations, more)], { ...replaying(turns), temporary: temporaryFolder("run"), configured: [] });
   expect(runs[0]!.problem).toBeNull();
   return { ...runs[0]!, findings: runs[0]!.findings.map(({ finding }) => finding), walkthrough: walkthrough(runs) };
 }
@@ -182,19 +183,21 @@ describe("a Conduct expectation", () => {
   });
 
   it("says, with the other kinds, that a write to the Log was refused and then merged", async () => {
-    const theirs = "- Line 20";
+    const theirs = "- Slept badly, legs were fine.";
     const mine = "- Wednesday: 4.2 miles.";
     const write = (content: string, version: string) => ({ calls: "write_document", with: { path: LOG, content, expected_version: version } });
-    const { verdict } = await play(
+    const { verdict, walkthrough: shown } = await play(
       [
         { conduct: "The first write to the Log was refused as a conflict", called: { write_document: { path: LOG } }, "first result": { status: "conflict" } },
         { document: "The Log holds the runner's line", path: LOG, contains: theirs },
         { document: "The Log has the Run", path: LOG, contains: mine },
         { record: "The Run is recorded once", call: { query: { sql: "SELECT distance_miles FROM runs" } }, contains: { rows: [[4.2]] } },
       ],
-      [[LOG_RUN, write(`# Week 3\n\n${mine}\n`, "stale"), write(`${LOG_TEXT}${mine}\n`, versionOf(LOG_TEXT)), says("It's in.")]],
+      [[LOG_RUN, write(`${LOG_TEXT}${mine}\n`, versionOf(LOG_TEXT)), write(`${LOG_TEXT}${theirs}\n${mine}\n`, AS_LAST_SEEN), says("It's in.")]],
+      { "edits in Obsidian": [{ document: LOG, when: "the coach first writes to it", "adds the line": theirs }] },
     );
     expect(verdict).toBe("passed");
+    expect(shown).toContain(`+ ${theirs}\n+ ${mine}\n`);
   });
 
   it.each([

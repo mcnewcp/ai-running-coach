@@ -2,16 +2,18 @@
 // to add one, define it with `defineKind` and list it here.
 import { z } from "zod";
 import { conduct } from "./conduct";
+import { conversation } from "./conversation";
 import { document } from "./document";
 import type { Expectation, Kind } from "./kind";
 import { record } from "./record";
 
-export type { Expectation, Finding, Verdict } from "./kind";
+export type { Evidence, Expectation, Finding, Verdict } from "./kind";
 
 const KINDS: Kind[] = [
   record,
   document,
   conduct,
+  conversation,
 ];
 
 /** One entry of a scenario's expectations, of the kind it names. */

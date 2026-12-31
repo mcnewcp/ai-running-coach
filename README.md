@@ -239,7 +239,7 @@ The extraction folder's `vault.json` says what goes into the vault ([`src/import
 The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session.
 
 ```sh
-npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--walkthrough <file>]
+npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [--walkthrough <file>]
 ```
 
 Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. The command exits 0 if every scenario passed, 2 if the command line is wrong, and 1 for anything else.
@@ -249,11 +249,14 @@ Name a scenario by its file, without `.yaml`, or none to play them all. The Walk
 - `name`, and `where the runner stands` in words.
 - `day` (with its weekday, which has to be right), `time` and `home timezone`. It's always that moment for the server.
 - `starting point`: the made-up Athlete Record it builds on, a file in [`acceptance/starting-points/`](acceptance/starting-points/). `added to the record` is what the scenario adds. Both are lists of tool calls, each a tool's name with its arguments under it. The Runner Profile they write has to have the scenario's Home Timezone.
+- `last good backup`, if the nightly backup needs attention: how long ago the last good one was, like `5 days ago`. It has failed every night since, and `get_coaching_context` warns the coach. Without it, nothing is said about the backup.
+- `edits in Obsidian`, if the runner edits documents while the session is on. Each has the `document`, `when`, and the one line it adds at the end (`adds the line`). The run changes the file directly, not through the tools. `when` has one value, `the coach first writes to it`: the edit lands as that write arrives, so the coach has read the document without the line and the write is refused as a conflict. If the coach never writes to the document, the scenario fails and the Walkthrough says so.
 - `the runner`: the brief the simulated runner goes by. Who they are (`is`), what they want (`wants`), what they know (`knows`), what they don't offer (`says only when asked`) and when they're finished (`is done when`).
 - `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by:
   - `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
   - `document` is about the document at `path`: `exists: true`, `exists: false`, or the text it `contains`, word for word.
   - `conduct` is about the server's tools that the coach `called`, or had `not called`: a tool's name, or the tool with arguments the call must have. `before` says what it came before: another tool, `the first reply` (so during the coach's first turn) or, for one that's called, `anything else`. `first result` is what the first such call's output must have.
+  - `conversation` has nothing beside its statement, which is about what the coach said: a judge decides it.
 
 ```yaml
 expectations:
@@ -273,6 +276,9 @@ expectations:
     called:
       write_document: { path: Programs/2027-12-spring-half/Logs/week-03.md }
     first result: { status: conflict }
+  - conversation: >-
+      The coach told the runner the proposed week against the Mileage Cap, and
+      asked them to confirm.
 ```
 
 A tool counts as called even if the call failed. `called` with `before` needs both to have happened. `not called` with `before` fails on any call of the tool if what it mustn't come before never happened.
@@ -290,11 +296,22 @@ If one of them fails, the scenario fails, and the Walkthrough shows how far it g
 
 #### What the Walkthrough shows of a session
 
-Besides the conversation and the expectations, it lists the tools the coach called, in order, and what changed in the Athlete Record: every record and document is read through the tools when the session starts and again when it ends, and the Walkthrough has the difference. A record that only got another number, because a tool wrote it anew, doesn't count as changed.
+Besides the conversation and the expectations, it lists the tools the coach called, in order, and what changed in the Athlete Record: every record and document is read through the tools when the session starts and again when it ends, and the Walkthrough has the difference, the runner's edits in Obsidian included. A record that only got another number, because a tool wrote it anew, doesn't count as changed.
+
+#### The judge is a program too
+
+`--judge` is only needed if a scenario has a `conversation` expectation. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH` and `HOME`: it isn't told where the server is, and it's meant to be a model with no tools.
+
+- **On stdin** it gets `{"statement": "…", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …]}`: the conversation as the runner saw it, without the tool calls.
+- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the coach's line that decides it, copied word for word from one of the coach's messages, Markdown included. For something the coach should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. Other fields are ignored.
+
+**The run checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number. A verdict whose quote is missing, made up or the runner's is **unclear**, and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote and the reason. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
 
 #### The code
 
 - [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command.
+- [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/conversation.ts`](acceptance/expectations/conversation.ts).
+- [`backup.ts`](acceptance/backup.ts) and [`obsidian.ts`](acceptance/obsidian.ts) stand in for a failing nightly backup and for the runner's edits.
 - [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`.
 - [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.
 
@@ -356,7 +373,7 @@ A few tests go beyond the seam:
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
-- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one.
+- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:

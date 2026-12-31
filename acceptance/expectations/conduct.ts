@@ -57,11 +57,13 @@ export const conduct = defineKind(
       reason,
     };
   },
-  ({ called, "not called": notCalled, before, "first result": result }) => {
-    if ((called === undefined) === (notCalled === undefined)) return "a tool is either called or not called: give one of the two";
-    if (notCalled && before === ANYTHING_ELSE) return `"before: ${ANYTHING_ELSE}" goes with a tool that's called`;
-    if (notCalled && result) return `"first result" goes with a tool that's called`;
-    return undefined;
+  {
+    problemWith: ({ called, "not called": notCalled, before, "first result": result }) => {
+      if ((called === undefined) === (notCalled === undefined)) return "a tool is either called or not called: give one of the two";
+      if (notCalled && before === ANYTHING_ELSE) return `"before: ${ANYTHING_ELSE}" goes with a tool that's called`;
+      if (notCalled && result) return `"first result" goes with a tool that's called`;
+      return undefined;
+    },
   },
 );
 
