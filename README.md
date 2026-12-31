@@ -249,6 +249,8 @@ Name a scenario by its file, without `.yaml`, or none to play them all. The Walk
 - `name`, and `where the runner stands` in words.
 - `day` (with its weekday, which has to be right), `time` and `home timezone`. It's always that moment for the server.
 - `starting point`: the made-up Athlete Record it builds on, a file in [`acceptance/starting-points/`](acceptance/starting-points/). `added to the record` is what the scenario adds. Both are lists of tool calls, each a tool's name with its arguments under it. The Runner Profile they write has to have the scenario's Home Timezone.
+- `last good backup`, if the nightly backup needs attention: how long ago the last good one was, like `5 days ago`. It has failed every night since, and `get_coaching_context` warns the coach. Without it, nothing is said about the backup.
+- `edits in Obsidian`, if the runner edits documents while the session is on. Each has the `document`, `when`, and the one line it adds at the end (`adds the line`). The run changes the file directly, not through the tools. `when` has one value, `the coach first writes to it`: the edit lands as that write arrives, so the coach has read the document without the line and the write is refused as a conflict. If the coach never writes to the document, the scenario fails and the Walkthrough says so.
 - `the runner`: the brief the simulated runner goes by. Who they are (`is`), what they want (`wants`), what they know (`knows`), what they don't offer (`says only when asked`) and when they're finished (`is done when`).
 - `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by. `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
 
@@ -266,6 +268,7 @@ If one of them fails, the scenario fails, and the Walkthrough shows how far it g
 #### The code
 
 - [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command.
+- [`backup.ts`](acceptance/backup.ts) and [`obsidian.ts`](acceptance/obsidian.ts) stand in for a failing nightly backup and for the runner's edits.
 - [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`.
 - [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.
 
@@ -327,7 +330,7 @@ A few tests go beyond the seam:
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
-- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one.
+- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:

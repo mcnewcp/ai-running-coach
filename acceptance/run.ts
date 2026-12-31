@@ -1,5 +1,6 @@
 // An Acceptance Run: each scenario played out once, against a server of its
 // own, and what came of it.
+import { failingBackup } from "./backup";
 import type { ConfiguredStores } from "./configured";
 import { buildStartingRecord } from "./starting-record";
 import type { Expectation, Finding, Verdict } from "./expectations";
@@ -31,7 +32,9 @@ export async function acceptanceRun(scenarios: Scenario[], options: RunOptions):
 }
 
 async function runScenario(scenario: Scenario, { temporary, configured, ...players }: RunOptions): Promise<ScenarioRun> {
-  const server = await startThrowaway({ clock: () => scenario.moment.instant, temporary, configured });
+  const now = scenario.moment.instant;
+  const backup = scenario.lastGoodBackup === null ? null : failingBackup(scenario.lastGoodBackup, now);
+  const server = await startThrowaway({ clock: () => now, temporary, configured, backup });
   try {
     const tools = await connectTo(server);
     const session: SessionEvent[] = [];
@@ -39,7 +42,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, ...playe
     let problem: string | null = null;
     try {
       await buildStartingRecord(scenario, tools);
-      await holdSession(scenario.brief, players, server, session);
+      await server.obsidian.editDuring(scenario.edits, () => holdSession(scenario.brief, players, server, session));
     } catch (error) {
       problem = (error as Error).message;
     }

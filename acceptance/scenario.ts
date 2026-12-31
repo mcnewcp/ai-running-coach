@@ -4,8 +4,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { lastGoodBackupSchema } from "./backup";
 import { type Expectation, expectationSchema } from "./expectations";
 import { type Moment, readMoment } from "./moment";
+import { type Edit, editSchema } from "./obsidian";
 import { type ToolCall, toolCallSchema } from "./tool-call";
 
 /** Who the simulated runner is and what they're after. It's all they're given to go by. */
@@ -31,6 +33,10 @@ export type Scenario = {
   startingPoint: StartingPoint;
   /** What the scenario adds to the starting point's Athlete Record. */
   added: ToolCall[];
+  /** How many days ago the last good nightly backup was, if it has failed since. Null if nothing is said about the backup. */
+  lastGoodBackup: number | null;
+  /** What the runner edits in Obsidian while the session is on. */
+  edits: Edit[];
   brief: Brief;
   expectations: Expectation[];
 };
@@ -45,6 +51,8 @@ const scenarioSchema = z.strictObject({
   "home timezone": text,
   "starting point": text,
   "added to the record": z.array(toolCallSchema).default([]),
+  "last good backup": lastGoodBackupSchema.nullable().default(null),
+  "edits in Obsidian": z.array(editSchema).default([]),
   "the runner": z.strictObject({
     is: text,
     wants: text,
@@ -80,6 +88,8 @@ function readScenario(id: string, folder: string): Scenario {
       moment: readMoment(file.day, file.time, file["home timezone"]),
       startingPoint: readStartingPoint(file["starting point"], folder),
       added: file["added to the record"],
+      lastGoodBackup: file["last good backup"],
+      edits: file["edits in Obsidian"],
       brief: {
         is: runner.is,
         wants: runner.wants,
