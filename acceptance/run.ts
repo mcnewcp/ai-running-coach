@@ -16,7 +16,7 @@ export type { Usage } from "./limits";
 export type ScenarioRun = {
   scenario: Scenario;
   setup: Setup;
-  /** That it was ended from outside before its end, if it was: the mark that the table has for it. */
+  /** That something other than the session or a limit ended it before its end, if so: the mark that the table has for it. */
   ended?: string;
   session: SessionEvent[];
   /** What kept the scenario from being played to its end, or null. A limit it reached, for one. */
@@ -29,6 +29,9 @@ export type ScenarioRun = {
   usage: Usage;
 };
 
+/** What ended an Acceptance Run in the middle: a signal, or an error of the command's own, such as for want of a folder to work in. */
+export type BrokenOffBy = "a signal" | Error;
+
 export type RunOptions = Players & {
   /** The program that decides what code can't. Only needed if a scenario has an expectation of that sort. */
   judge?: string;
@@ -40,8 +43,8 @@ export type RunOptions = Players & {
   configured: ConfiguredStores[];
   /** For each scenario. */
   limits?: Limits;
-  /** Called as each scenario begins, with a function that gives its run as far as it has got, for if it's cut off. */
-  begun?: (soFar: () => ScenarioRun) => void;
+  /** Called as each scenario begins, with a function that gives its run as far as it has got, for if it's broken off. */
+  begun?: (soFar: (by: BrokenOffBy) => ScenarioRun) => void;
 };
 
 /** Fails if a scenario needs a judge and there's none. */
@@ -72,18 +75,21 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, j
   const session: SessionEvent[] = [];
   const findings: ScenarioRun["findings"] = [];
   let changes: Changes | null = null;
-  const outcome = (problem: string | null): ScenarioRun => {
+  let problem: string | null = null;
+  const outcome = (): ScenarioRun => {
     return { scenario, setup, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage: meter.usage };
   };
-  begun?.(() => {
-    const run = outcome("The Acceptance Run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here.");
-    return { ...run, ended: "cut off", usage: meter.usageSoFar };
+  begun?.((by) => {
+    const [ended, what] = by === "a signal" ? ["cut off", "the Acceptance Run was cut off."] : ["the command failed", `the command failed: ${by.message}`];
+    // What went wrong before that counts for more than that it was broken off.
+    const all = problem === null ? `${what[0]!.toUpperCase()}${what.slice(1)}` : `${problem} After that, ${what}`;
+    const lost = session.length > 0 && problem === null ? " If the coach was in the middle of a turn, what it did in that turn isn't here." : "";
+    return { ...outcome(), verdict: "failed", problem: `${all}${lost}`, ended, usage: meter.usageSoFar };
   });
 
   const server = await startFor(scenario, { temporary, configured });
   try {
     const tools = await connectTo(server);
-    let problem: string | null = null;
     let before: Snapshot | null = null;
     try {
       await buildStartingRecord(scenario, tools);
@@ -122,7 +128,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, j
       }
     }
     await tools.close();
-    return outcome(problem);
+    return outcome();
   } finally {
     await server.close();
   }

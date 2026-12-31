@@ -56,7 +56,7 @@ export function keptRuns(checkout: string): KeptRuns {
         writeFileSync(`${file}.part`, JSON.stringify(kept, null, 2));
         renameSync(`${file}.part`, file);
       };
-      keep({ ...begun, verdict: "failed", ended: "killed or still going", problem: "The Acceptance Run was killed, or is still going. What happened in it isn't here." }, null, !committed);
+      keep({ ...begun, ended: "killed or still going", problem: "The Acceptance Run was killed, or is still going. What happened in it isn't here." }, null, !committed);
       return (run) => keep(run, run.usage, !committed || !asCommitted());
     },
     all: () =>

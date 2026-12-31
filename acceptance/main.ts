@@ -10,7 +10,7 @@ import { scenarioChanges } from "./changes";
 import { configuredStores, refuseConfigured } from "./configured";
 import { keptRuns } from "./kept";
 import { LIMITS } from "./limits";
-import { acceptanceRun, requireJudge, type ScenarioRun } from "./run";
+import { acceptanceRun, type BrokenOffBy, requireJudge, type ScenarioRun } from "./run";
 import { readScenarios } from "./scenario";
 import { walkthrough } from "./walkthrough";
 import { summary } from "./walkthrough/summary";
@@ -41,9 +41,17 @@ acceptance/claude/ has the three programs that use Claude: coach, runner and jud
 
 // Exiting removes the stores and stops the coach. Not `once`: a second signal
 // would then end the process in the middle of that.
-process.on("SIGINT", () => process.exit(130));
-process.on("SIGTERM", () => process.exit(143));
-process.on("SIGHUP", () => process.exit(129));
+const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+/** Why the process ends in the middle of a scenario, if it does. An error that comes first isn't hidden by a signal. */
+let brokenOffBy: BrokenOffBy | undefined;
+for (const [signal, code] of Object.entries(signals)) {
+  process.on(signal, () => {
+    brokenOffBy ??= "a signal";
+    process.exit(code);
+  });
+}
+// One that nothing catches, which ends the process.
+process.on("uncaughtExceptionMonitor", (error) => (brokenOffBy ??= error));
 
 const options = readOptions();
 if (options === "help") {
@@ -61,20 +69,20 @@ if (options === "help") {
     requireWritable(file);
     const branch = { commit: kept.commit, changes: scenarioChanges(CHECKOUT) };
     let keep = (_: ScenarioRun) => {};
-    const begun = (soFar: () => ScenarioRun) => {
-      const finish = kept.begin(soFar());
-      // Also when the run is cut off, so that the Walkthrough is never an earlier one that doesn't show it.
-      const cutOff = () => {
+    const begun = (soFar: (by: BrokenOffBy) => ScenarioRun) => {
+      const finish = kept.begin(soFar("a signal"));
+      // Also when the run is broken off, so that the Walkthrough is never an earlier one that doesn't show it.
+      const breakOff = () => {
         try {
-          keep(soFar());
+          keep(soFar(brokenOffBy ?? new Error("it ended before the scenario did, and nothing says why")));
         } catch (error) {
           // Whatever else is to be done on exit, stopping the coach for one, comes after this.
           console.error(`The Walkthrough couldn't be written: ${(error as Error).message}`);
         }
       };
-      process.once("exit", cutOff);
+      process.once("exit", breakOff);
       keep = (run) => {
-        process.off("exit", cutOff);
+        process.off("exit", breakOff);
         finish(run);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, walkthrough(kept.all(), branch));
@@ -90,6 +98,7 @@ if (options === "help") {
     console.log(`${summary(runs)}\n\nThe Walkthrough is in ${file}`);
     process.exitCode = runs.every(({ verdict }) => verdict === "passed") ? 0 : 1;
   } catch (error) {
+    brokenOffBy ??= error as Error;
     console.error((error as Error).message);
     process.exitCode = 1;
   }

@@ -44,9 +44,9 @@ The rest of this section and the next are for the verifier. You go by the scenar
    - **Unclear**: none failed, and one is unclear. It's never a pass, however you would have judged it.
    - **Not verified**: it wasn't played, or it broke off for a reason outside the checkout, such as no login, no network or a usage limit. Give the message. Claude Code's own is on the terminal and not in the Walkthrough, because it can name the login or the machine: say what it comes to, without those.
 
-   Two kinds don't count towards a verdict, but report them: one that's marked with ⚠️ in the table, and one that broke off for such an outside reason. The marks are for changes that aren't in the commit ("not on the commit alone"), a stand-in for one of the three programs, a named model, other limits, one that was stopped ("cut off", or "killed or still going") and one from before the marks were kept ("no word on how it was played").
+   Two kinds don't count towards a verdict, but report them: one that's marked with ⚠️ in the table, and one that broke off for such an outside reason. The marks are for changes that aren't in the commit ("not on the commit alone"), a stand-in for one of the three programs, a named model, other limits, one that was stopped ("cut off", or "killed or still going"), one that an error of the command's own ended ("the command failed", with the message in its section) and one from before the marks were kept ("no word on how it was played").
 
-   There's one exception, so that nobody can stop a scenario to save it from failing: one marked "cut off" or "killed or still going" counts as **failed** if it was stopped because of what the coach did, or if nobody can say why it was stopped. Say of every such one why it was stopped, and quote what the coach had done wrong by then, if anything.
+   There's one exception, so that nobody can stop a scenario to save it from failing: one marked "cut off", "killed or still going" or "the command failed" counts as **failed** if that happened because of what the coach did, or if nobody can say why it happened. So does one that had failed before that: its section says that it had reached a limit, or has an expectation that failed. Say of every such one why it was broken off, and quote what the coach had done wrong by then, if anything.
 
 5. **Report** to your caller:
 

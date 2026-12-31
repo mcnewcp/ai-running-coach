@@ -262,6 +262,44 @@ describe("the runs on the branch's commit", () => {
     ]);
   });
 
+  it("say of one that had reached a limit before it was cut off that it had, beside that", async () => {
+    const tracer = readFileSync(join(REPO, `acceptance/scenarios/${TRACER}.yaml`), "utf8");
+    checkout.write(`acceptance/scenarios/${TRACER}.yaml`, `${tracer}  - conversation: The coach said that the run is recorded\n`);
+    checkout.commit();
+    const judging = join(folder, "judging");
+    const { child, ended } = start([TRACER, ...passing(), "--judge", shell(`touch "${judging}"; exec sleep 60`), "--max-turns", "2"]);
+    await vi.waitFor(() => expect(existsSync(judging)).toBe(true), 15_000);
+    child.kill("SIGINT");
+    await ended;
+    expect(written()).toContain("| ❌ Failed ⚠️ cut off, ");
+    expect(written()).toContain("**The scenario wasn't played to its end.** The scenario reached its turn limit (2 turns). After that, the Acceptance Run was cut off.");
+    // What was found by then is there too.
+    expect(written()).toContain("#### ❌ Failed (record)");
+    expect(written()).toContain("#### Not checked (conversation, judged)");
+  });
+
+  it("don't call it cut off if the command itself failed, but say what went wrong", async () => {
+    // There was no such day, and the server can't be started with it.
+    const file = `acceptance/scenarios/${TRACER}.yaml`;
+    checkout.write(file, `${readFileSync(join(REPO, file), "utf8")}last good backup: 999999999999 days ago\n`);
+    checkout.commit();
+    const { code, output } = await start([TRACER, ...passing()]).ended;
+    expect(output).toContain("Invalid time value");
+    expect(code).toBe(1);
+    expect(rows()).toEqual(["A Run reported with its Shoe: ❌ Failed ⚠️ the command failed"]);
+    expect(written()).toContain("**The scenario wasn't played to its end.** The command failed: Invalid time value\n");
+    expect(written()).not.toContain("cut off");
+  });
+
+  it("say of one whose session had broken off that it had, if the command fails after that", async () => {
+    const { coach, runner } = replaying(recording);
+    const removing = shell(`rm -rf "${temporary}"; exec "${coach}"`);
+    await start([TRACER, ...withStandIns({ coach: removing, runner })]).ended;
+    expect(rows()).toEqual(["A Run reported with its Shoe: ❌ Failed ⚠️ the command failed"]);
+    expect(written()).toMatch(/The session broke off: the runner couldn't be started \(ENOENT\)\. After that, the command failed: ENOENT/);
+    expect(written()).not.toContain(temporary);
+  });
+
   it("don't say what one cost that was cut off before anybody had said so", async () => {
     const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), runner: shell("touch started; exec sleep 60") })]);
     await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/runner/started"))).toBe(true), 15_000);
