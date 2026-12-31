@@ -43,21 +43,25 @@ if (options === "help") {
     requireJudge(scenarios, players.judge);
     const kept = keptRuns(CHECKOUT);
     const branch = { commit: kept.commit, changes: scenarioChanges(CHECKOUT) };
-    const write = () => {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, walkthrough(kept.all(), branch));
+    let keep = (_: ScenarioRun) => {};
+    const begun = (soFar: () => ScenarioRun) => {
+      const finish = kept.begin(soFar());
+      // Also when the run is cut off, so that the Walkthrough is never an earlier one that doesn't show it.
+      const cutOff = () => keep(soFar());
+      process.once("exit", cutOff);
+      keep = (run) => {
+        process.off("exit", cutOff);
+        finish(run);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, walkthrough(kept.all(), branch));
+      };
     };
 
     const runs: ScenarioRun[] = [];
     for (const scenario of scenarios) {
-      const finish = kept.begin(scenario);
-      // Also when the run is cut off, so that the Walkthrough is never an earlier one that doesn't show it.
-      process.once("exit", write);
-      const [run] = await acceptanceRun([scenario], { ...players, configured, temporary: tmpdir() });
-      finish(run!);
+      const [run] = await acceptanceRun([scenario], { ...players, configured, temporary: tmpdir(), begun });
       runs.push(run!);
-      process.off("exit", write);
-      write();
+      keep(run!);
     }
     console.log(`${summary(runs)}\n\nThe Walkthrough is in ${file}`);
     process.exitCode = runs.every(({ verdict }) => verdict === "passed") ? 0 : 1;

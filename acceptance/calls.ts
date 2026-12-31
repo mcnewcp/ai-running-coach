@@ -1,0 +1,48 @@
+// The session's own record of the tools the coach called, as it's shown.
+import type { SessionEvent } from "./session";
+
+export type CallEvent = SessionEvent & { kind: "call" };
+
+/** A call of one of the server's tools, and where in the session it came. */
+export type ServerCall = {
+  call: CallEvent;
+  /** Its place among the calls of the server's tools, from 1. */
+  number: number;
+  /** Which of the runner's messages the coach was answering, from 1. */
+  turn: number;
+};
+
+/** The calls of the server's own tools, in order. What the session brings along, like `ToolSearch`, isn't among them. */
+export function serverCalls(session: SessionEvent[]): ServerCall[] {
+  const calls: ServerCall[] = [];
+  let turn = 0;
+  for (const event of session) {
+    if (event.kind === "runner") turn++;
+    if (event.kind === "call" && event.ofServer) calls.push({ call: event, number: calls.length + 1, turn });
+  }
+  return calls;
+}
+
+/** The longest text to show of an argument. A document's whole text would hide the calls around it. */
+const LONGEST = 120;
+
+/** A call in one line: the tool, what it was given, and what came of it if it wasn't done. */
+export function callLine({ tool, args, result }: CallEvent): string {
+  return `${tool}${argsText(args)}${outcome(result)}`;
+}
+
+/** Arguments as they follow a tool's name, or nothing if there are none. */
+export const argsText = (args: Record<string, unknown>): string =>
+  Object.keys(args).length === 0 ? "" : ` ${JSON.stringify(args, (_, value: unknown) => (typeof value === "string" ? shortened(value) : value))}`;
+
+function outcome(result: CallEvent["result"]): string {
+  if (result === null) return " → nothing came back";
+  if (result.failed) {
+    const why = typeof result.output === "string" ? result.output : JSON.stringify(result.output);
+    return ` → failed: ${why.replace(/\s*\n\s*/g, " ")}`;
+  }
+  // A document that wasn't written isn't an error to the tools.
+  return (result.output as { status?: unknown } | null)?.status === "conflict" ? " → conflict: nothing was written" : "";
+}
+
+const shortened = (text: string): string => (text.length <= LONGEST ? text : `${text.slice(0, LONGEST)}… (${text.length} characters)`);

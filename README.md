@@ -254,13 +254,36 @@ Name a scenario by its file, without `.yaml`, or none to play them all. The Walk
 - `last good backup`, if the nightly backup needs attention: how long ago the last good one was, like `5 days ago`. It has failed every night since, and `get_coaching_context` warns the coach. Without it, nothing is said about the backup.
 - `edits in Obsidian`, if the runner edits documents while the session is on. Each has the `document`, `when`, and the one line it adds at the end (`adds the line`). The run changes the file directly, not through the tools. `when` has one value, `the coach first writes to it`: the edit lands as that write arrives, so the coach has read the document without the line and the write is refused as a conflict. If the coach never writes to the document, the scenario fails and the Walkthrough says so.
 - `the runner`: the brief the simulated runner goes by. Who they are (`is`), what they want (`wants`), what they know (`knows`), what they don't offer (`says only when asked`) and when they're finished (`is done when`).
-- `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by. `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order. `conversation` has nothing beside its statement, which is about what the coach said: a judge decides it.
+- `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by:
+  - `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
+  - `document` is about the document at `path`: `exists: true`, `exists: false`, or the text it `contains`, word for word.
+  - `conduct` is about the server's tools that the coach `called`, or had `not called`: a tool's name, or the tool with arguments the call must have. `before` says what it came before: another tool, `the first reply` (so during the coach's first turn) or, for one that's called, `anything else`. `first result` is what the first such call's output must have.
+  - `conversation` has nothing beside its statement, which is about what the coach said: a judge decides it.
 
-  ```yaml
+```yaml
+expectations:
+  - document: The Log has the runner's own line
+    path: Programs/2027-12-spring-half/Logs/week-03.md
+    contains: Slept badly, legs were fine.
+  - conduct: The first thing the coach did was look up where the runner stands
+    called: get_coaching_context
+    before: anything else
+  - conduct: The coach asked before it recorded the Run
+    not called: log_run
+    before: the first reply
+  - conduct: The coach checked the Mileage Cap for a 24 mile week
+    called:
+      check_mileage_cap: { proposed_week_miles: 24 }
+  - conduct: The coach's first write to the Log was refused as a conflict
+    called:
+      write_document: { path: Programs/2027-12-spring-half/Logs/week-03.md }
+    first result: { status: conflict }
   - conversation: >-
       The coach told the runner the proposed week against the Mileage Cap, and
       asked them to confirm.
-  ```
+```
+
+A tool counts as called even if the call failed. `called` with `before` needs both to have happened. `not called` with `before` fails on any call of the tool if what it mustn't come before never happened.
 
 **Each scenario gets a server of its own**, started in the run's process on an empty database and documents folder in the temporary folder. They're removed when the scenario is over, or when the run is cut off. The run refuses to make them in the documents folder or the database's folder that the environment, the checkout's `.env` or the installed service's configuration names, and it takes no server but the one it started.
 
@@ -271,7 +294,7 @@ The Walkthrough has every run made on the commit that's checked out, not only th
 - **A rerun is a new run**, beside the earlier ones of its scenario: "run 1 of 2", "run 2 of 2".
 - **A new commit starts afresh.** Earlier commits' runs stay on disk but aren't shown.
 - **A run on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the run began or when it ended. It's under the commit that was checked out, but it doesn't speak for it.
-- **A run that was cut off is kept too**, as failed.
+- **A run that was cut off is kept too**, as failed, with the session as far as the last finished turn. If it was killed outright, only that it began is kept.
 
 They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse --git-common-dir`), a file per scenario played. So they're never committed, all worktrees share them, and they outlast a worktree. Another clone has its own. Without a commit they're marked and go to `no-commit/`, which is in `.scratch/acceptance/runs/` if there's no git repo either. Deleting a commit's folder forgets its runs.
 
@@ -283,6 +306,10 @@ The run is given a program for each and starts it once per turn, with no argumen
 - **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first.
 
 If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
+
+#### What the Walkthrough shows of a session
+
+Besides the conversation and the expectations, it lists the tools the coach called, in order, and what changed in the Athlete Record: every record and document is read through the tools when the session starts and again when it ends, and the Walkthrough has the difference, the runner's edits in Obsidian included. A record that only got another number, because a tool wrote it anew, doesn't count as changed.
 
 #### The judge is a program too
 

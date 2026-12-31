@@ -122,6 +122,9 @@ describe("the runs on the branch's commit", () => {
     const [, first, second] = written().split(/^## A Run .*$/m);
     expect(first).toContain("the coach ended with exit code 3");
     expect(second).toContain("> It's recorded: 4.2 miles");
+    // The failing coach called nothing. The other's calls, and what they changed, are kept with its run.
+    expect(first).toContain("### The tools the coach called\n\nIt called none.");
+    expect(second).toMatch(/### The tools the coach called\n[^]*log_run[^]*### What changed in the Athlete Record\n[^]*\+ runs: /);
   });
 
   it("don't have those of an earlier commit", async () => {
@@ -153,12 +156,18 @@ describe("the runs on the branch's commit", () => {
   });
 
   it("include one that was cut off", async () => {
-    const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("exec sleep 60") })]);
-    await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/coach"))).toBe(true), 15_000);
+    const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("touch started; exec sleep 60") })]);
+    await vi.waitFor(() => expect(readdirSync(temporary, { recursive: true }).some((path) => String(path).endsWith("/coach/started"))).toBe(true), 15_000);
     child.kill("SIGTERM");
     await ended;
     expect(rows()).toEqual(["A Run reported with its Shoe: ❌ Failed"]);
     expect(written()).toContain("The run was cut off");
+    // With the same parts as any other, and the session as far as it got.
+    for (const part of ["The runner's brief", "The conversation", "The tools the coach called", "What changed in the Athlete Record", "Expectations"]) {
+      expect(written()).toContain(`### ${part}\n`);
+    }
+    expect(written()).toContain("> Hi! Just back from my run");
+    expect(written()).toContain("#### Not checked (record)");
     await start([TRACER, ...passing()]).ended;
     expect(rows()).toEqual([
       "A Run reported with its Shoe (run 1 of 2): ❌ Failed",

@@ -7,6 +7,7 @@ import type { Evidence, Expectation, Finding, Verdict } from "./expectations";
 import { judgementOf } from "./judge";
 import type { Scenario } from "./scenario";
 import { holdSession, type Players, type SessionEvent } from "./session";
+import { type Changes, changesBetween, type Snapshot, takeSnapshot } from "./snapshot";
 import { connectTo, startThrowaway } from "./throwaway";
 
 /** What playing a scenario took. */
@@ -24,6 +25,8 @@ export type ScenarioRun = {
   session: SessionEvent[];
   /** What kept the scenario from being played to its end, or null. */
   problem: string | null;
+  /** What's different in the Athlete Record between the start of the session and its end. Null if the session never began, or it couldn't be read. */
+  changes: Changes | null;
   /** Each expectation with what was found. Empty if there was nothing to check, because the session never began. */
   findings: { expectation: Expectation; finding: Finding }[];
   verdict: Verdict;
@@ -37,6 +40,8 @@ export type RunOptions = Players & {
   temporary: string;
   /** The stores to stay out of. */
   configured: ConfiguredStores[];
+  /** Called as each scenario begins, with a function that gives its run as far as it has got, for if it's cut off. */
+  begun?: (soFar: () => ScenarioRun) => void;
 };
 
 /** Fails if a scenario needs a judge and there's none. */
@@ -54,21 +59,42 @@ export async function acceptanceRun(scenarios: Scenario[], options: RunOptions):
   return runs;
 }
 
-async function runScenario(scenario: Scenario, { temporary, configured, judge, ...players }: RunOptions): Promise<ScenarioRun> {
+async function runScenario(scenario: Scenario, { temporary, configured, judge, begun, ...players }: RunOptions): Promise<ScenarioRun> {
   const started = performance.now();
+  const session: SessionEvent[] = [];
+  const findings: ScenarioRun["findings"] = [];
+  let changes: Changes | null = null;
+  const outcome = (problem: string | null): ScenarioRun => {
+    const usage: Usage = {
+      cost: null,
+      turns: session.filter(({ kind }) => kind === "runner").length,
+      seconds: (performance.now() - started) / 1000,
+    };
+    return { scenario, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage };
+  };
+  begun?.(() => outcome("The run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here."));
+
   const now = scenario.moment.instant;
   const backup = scenario.lastGoodBackup === null ? null : failingBackup(scenario.lastGoodBackup, now);
   const server = await startThrowaway({ clock: () => now, temporary, configured, backup });
   try {
     const tools = await connectTo(server);
-    const session: SessionEvent[] = [];
-    const findings: ScenarioRun["findings"] = [];
     let problem: string | null = null;
+    let before: Snapshot | null = null;
     try {
       await buildStartingRecord(scenario, tools);
+      before = await takeSnapshot(tools);
       await server.obsidian.editDuring(scenario.edits, () => holdSession(scenario.brief, players, server, session));
     } catch (error) {
       problem = (error as Error).message;
+    }
+    // Before the expectations are checked: what their calls change isn't the coach's doing.
+    if (before && session.length > 0) {
+      try {
+        changes = changesBetween(before, await takeSnapshot(tools));
+      } catch (error) {
+        problem ??= (error as Error).message;
+      }
     }
     // Also after a session that broke off: what it left helps to see why.
     if (session.length > 0) {
@@ -79,12 +105,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, .
       }
     }
     await tools.close();
-    const usage: Usage = {
-      cost: null,
-      turns: session.filter(({ kind }) => kind === "runner").length,
-      seconds: (performance.now() - started) / 1000,
-    };
-    return { scenario, session, problem, findings, verdict: problem === null ? overall(findings) : "failed", usage };
+    return outcome(problem);
   } finally {
     await server.close();
   }

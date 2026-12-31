@@ -5,11 +5,13 @@ import type { ScenarioChanges } from "../changes";
 import type { KeptRun } from "../kept";
 import type { ScenarioRun } from "../run";
 import { brief } from "./brief";
+import { changedScenarios } from "./changed-scenarios";
 import { changes } from "./changes";
 import { conversation } from "./conversation";
 import { expectations } from "./expectations";
 import { heading } from "./heading";
 import { table } from "./table";
+import { toolCalls } from "./tool-calls";
 
 /** The branch the runs were made on. */
 export type Branch = {
@@ -30,7 +32,7 @@ const UNCOMMITTED = "**⚠️ Played with changes that aren't in the commit, so 
 
 /** What comes first, about all the runs and the branch. */
 const OPENING: ((runs: TitledRun[], branch: Branch) => string)[] = [
-  changes,
+  changedScenarios,
   table,
 ];
 
@@ -39,6 +41,8 @@ const PER_SCENARIO: ((run: ScenarioRun) => string)[] = [
   heading,
   brief,
   conversation,
+  toolCalls,
+  changes,
   expectations,
 ];
 

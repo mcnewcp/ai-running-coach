@@ -5,13 +5,12 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { join } from "node:path";
 import { git } from "./git";
 import type { ScenarioRun } from "./run";
-import type { Scenario } from "./scenario";
 import { section } from "./walkthrough";
 
 /** What's kept of a run: what the Walkthrough says of it. */
 export type KeptRun = Pick<ScenarioRun, "verdict"> & {
   scenario: { id: string; name: string };
-  /** Null if the run was cut off. */
+  /** Null if the run was killed, or is still going. */
   usage: ScenarioRun["usage"] | null;
   /** Whether the files it was played with weren't just as in the commit. */
   uncommitted: boolean;
@@ -22,8 +21,8 @@ export type KeptRun = Pick<ScenarioRun, "verdict"> & {
 export type KeptRuns = {
   /** The commit that's checked out, or null if there's none. */
   commit: string | null;
-  /** Keeps a run that's about to be played, as cut off until the function this returns is given what came of it. */
-  begin(scenario: Scenario): (run: ScenarioRun) => void;
+  /** Keeps a run that has just begun, as one that never ended until the function this returns is given what came of it. */
+  begin(run: ScenarioRun): (run: ScenarioRun) => void;
   /** Every run made on the commit, in the order they were begun. */
   all(): KeptRun[];
 };
@@ -38,18 +37,19 @@ export function keptRuns(checkout: string): KeptRuns {
 
   return {
     commit,
-    begin(scenario) {
+    begin(begun) {
       mkdirSync(folder, { recursive: true });
       const file = join(folder, `${new Date().toISOString().replaceAll(":", "-")}-${randomUUID()}.json`);
       const committed = asCommitted();
-      const keep = (run: Pick<KeptRun, "verdict" | "usage" | "uncommitted" | "section">) => {
-        const kept: KeptRun = { scenario: { id: scenario.id, name: scenario.name }, ...run };
+      const keep = (run: ScenarioRun, usage: KeptRun["usage"], uncommitted: boolean) => {
+        const { id, name } = run.scenario;
+        const kept: KeptRun = { scenario: { id, name }, verdict: run.verdict, usage, uncommitted, section: section(run) };
         // In one go, for whoever reads the folder meanwhile.
         writeFileSync(`${file}.part`, JSON.stringify(kept, null, 2));
         renameSync(`${file}.part`, file);
       };
-      keep({ verdict: "failed", usage: null, uncommitted: !committed, section: "The run was cut off, or is still going." });
-      return (run) => keep({ verdict: run.verdict, usage: run.usage, uncommitted: !committed || !asCommitted(), section: section(run) });
+      keep({ ...begun, verdict: "failed", problem: "The run was killed, or is still going. What happened in it isn't here." }, null, !committed);
+      return (run) => keep(run, run.usage, !committed || !asCommitted());
     },
     all: () =>
       readdirSync(folder)

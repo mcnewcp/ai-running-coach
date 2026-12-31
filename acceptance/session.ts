@@ -9,8 +9,12 @@ import type { ThrowawayServer, ToolResult } from "./throwaway";
 export type SessionEvent =
   | { kind: "runner"; text: string }
   | { kind: "coach"; text: string }
-  /** `tool` is the server's own name for it if it's one of its tools. The result is null if none came back. */
-  | { kind: "call"; tool: string; args: Record<string, unknown>; result: ToolResult | null };
+  /**
+   * `ofServer` tells the server's tools from those the session itself has, and
+   * `tool` is the server's own name for one of its. The result is null if none
+   * came back.
+   */
+  | { kind: "call"; ofServer: boolean; tool: string; args: Record<string, unknown>; result: ToolResult | null };
 
 /** A line of the conversation as the runner saw it, which has no tool calls. */
 export type Spoken = { speaker: "runner" | "coach"; text: string };
