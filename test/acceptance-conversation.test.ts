@@ -136,7 +136,7 @@ describe("the judge", () => {
         { speaker: "coach", text: "Done." },
       ],
     });
-    expect(readFileSync(`${heard}.env`, "utf8")).not.toContain("ACCEPTANCE_");
+    expect(readFileSync(`${heard}.env`, "utf8")).not.toContain("ACCEPTANCE_SERVER");
     expect(readFileSync(`${heard}.files`, "utf8")).toBe("");
     expect(readFileSync(`${heard}.arguments`, "utf8")).toBe("0\n");
   });

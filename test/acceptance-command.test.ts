@@ -93,6 +93,19 @@ describe("npm run acceptance", () => {
     expect(code).toBe(2);
   });
 
+  it("ends a scenario at the limits it's given", async () => {
+    const { code, output } = await start([TRACER, ...withStandIns(), "--max-turns", "2"]).ended;
+    expect(output).toContain("❌ Failed");
+    expect(code).toBe(1);
+    expect(readFileSync(walkthrough, "utf8")).toContain("The scenario reached its turn limit (2 turns).");
+  });
+
+  it("refuses a limit that isn't one", async () => {
+    const { code, output } = await start([TRACER, ...withStandIns(), "--max-dollars", "none"]).ended;
+    expect(output).toContain('--max-dollars has to be a number above 0, not "none".');
+    expect(code).toBe(2);
+  });
+
   it("removes its stores when it's cut off", async () => {
     const { child, ended } = start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("exec sleep 60") })]);
     // The coach's folder is there once the session has begun.

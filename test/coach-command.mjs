@@ -14,7 +14,7 @@ const assistant = (block) => print({ type: "assistant", message: { role: "assist
 
 const client = new Client({ name: "stand-in-coach", version: "0.0.0" });
 await client.connect(new StreamableHTTPClientTransport(new URL(process.env.ACCEPTANCE_SERVER)));
-print({ type: "system", subtype: "init", mcp_servers: [{ name: "ai-running-coach", status: "connected" }] });
+print({ type: "system", subtype: "init", model: "stand-in-coach", mcp_servers: [{ name: "ai-running-coach", status: "connected" }] });
 let said = "";
 /** The version of each document as this turn last saw it, for AS_LAST_SEEN. */
 const seen = new Map();
@@ -39,4 +39,6 @@ for (const [index, step] of turn.coach.entries()) {
   print({ type: "user", message: { role: "user", content: [result] } });
 }
 await client.close();
-print({ type: "result", subtype: "success", is_error: false, result: said });
+// It costs 5 cents each time, and like Claude Code it says what the whole session cost so far.
+const calls = turn.coach.filter((step) => "calls" in step).length;
+print({ type: "result", subtype: "success", is_error: false, result: said, num_turns: calls + 1, total_cost_usd: Number(process.env.ACCEPTANCE_TURN) * 0.05 });

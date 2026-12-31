@@ -44,7 +44,7 @@ export function judging(answers: Record<string, { verdict: string; quote?: strin
 /** A program that runs the shell line `script`, for a coach, a runner or a judge that goes wrong. */
 export const shell = (script: string): string => program(temporaryFolder("stand-in"), "program", script);
 
-function program(folder: string, name: string, script: string): string {
+export function program(folder: string, name: string, script: string): string {
   const file = join(folder, name);
   writeFileSync(file, `#!/bin/sh\n${script}\n`);
   chmodSync(file, 0o755);

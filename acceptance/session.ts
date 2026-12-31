@@ -1,6 +1,7 @@
 // One coaching session between the coach under test and the simulated runner.
 import { randomUUID } from "node:crypto";
 import { coachTurn } from "./coach";
+import { LimitReached, type Meter } from "./limits";
 import { runnerSays } from "./runner";
 import type { Brief } from "./scenario";
 import type { ThrowawayServer, ToolResult } from "./throwaway";
@@ -22,21 +23,27 @@ export type Spoken = { speaker: "runner" | "coach"; text: string };
 export const conversationOf = (events: SessionEvent[]): Spoken[] =>
   events.flatMap((event) => (event.kind === "call" ? [] : [{ speaker: event.kind, text: event.text }]));
 
-export type Players = { coach: string; runner: string };
+/** The programs that play the coach and the runner, and the models they're to use if not their own choice. */
+export type Players = { coach: string; runner: string; coachModel?: string; runnerModel?: string };
 
 /**
  * Has the runner and the coach talk until the runner is done. All that
- * happens is added to `events` as it does, so that a session that breaks off
- * can still be read.
+ * happens is added to `events` as it does, and what it takes to `meter`, so
+ * that a session that breaks off can still be read. It breaks off when the
+ * meter has reached a limit.
  */
-export async function holdSession(brief: Brief, { coach, runner }: Players, server: ThrowawayServer, events: SessionEvent[]): Promise<void> {
+export async function holdSession(brief: Brief, players: Players, server: ThrowawayServer, meter: Meter, events: SessionEvent[]): Promise<void> {
   const session = randomUUID();
-  const folders = { coach: server.folder("coach"), runner: server.folder("runner") };
+  const coach = { program: players.coach, folder: server.folder("coach"), server: server.url, session, model: players.coachModel };
+  const runner = { program: players.runner, folder: server.folder("runner"), model: players.runnerModel };
   for (let turn = 1; ; turn++) {
-    const message = await naming("runner", runnerSays(runner, folders.runner, brief, conversationOf(events)));
+    meter.check();
+    const message = await naming("runner", runnerSays(runner, brief, conversationOf(events), meter));
+    meter.check();
     if (message === null) break;
     events.push({ kind: "runner", text: message });
-    await naming("coach", coachTurn({ program: coach, folder: folders.coach, server: server.url, session, turn, message }, events));
+    if (meter.left.turns <= 0) meter.end("turns");
+    await naming("coach", coachTurn({ ...coach, turn, message }, meter, events));
   }
   if (events.length === 0) throw new Error("The runner was done before saying anything.");
 }
@@ -45,6 +52,7 @@ async function naming<T>(who: string, work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
+    if (error instanceof LimitReached) throw error;
     throw new Error(`The session broke off: the ${who} ${(error as Error).message}.`, { cause: error });
   }
 }

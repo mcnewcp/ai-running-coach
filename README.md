@@ -239,10 +239,10 @@ The extraction folder's `vault.json` says what goes into the vault ([`src/import
 The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session.
 
 ```sh
-npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [--walkthrough <file>]
+npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [<option>…]
 ```
 
-Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. The command exits 0 if every scenario it just played passed, 2 if the command line is wrong, and 1 for anything else.
+Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. `--help` lists the options. The command exits 0 if every scenario it just played passed, 2 if the command line is wrong, and 1 for anything else.
 
 **The Walkthrough opens with the scenario files that changed** since the branch left `main`, each with its diff, so that a test can't be loosened unseen. That's scenarios and starting points, added, changed or removed, committed or not. It compares with the merge base of `origin/main`, or of the local `main` if there's no such branch. If there's nothing to compare with, it says that it can't be told. Then comes a table of the runs with their verdict, cost, turns and duration, and then a section per run.
 
@@ -310,12 +310,45 @@ They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse 
 
 #### The coach and the runner are programs
 
-The run is given a program for each and starts it once per turn, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME` and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
+The run is given a program for each and starts it once per message, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` (see [Limits](#limits)), `ACCEPTANCE_MODEL` if the command names a model for it, and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
 
-- **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, and `ACCEPTANCE_TURN` counts its turns from 1. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`.
-- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first.
+- **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, `ACCEPTANCE_TURN` counts the runner's messages from 1, and `ACCEPTANCE_TURNS_LEFT` is how many turns it may still take. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`, whose `num_turns` is for this message and whose `total_cost_usd` is for the whole session so far.
+- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
 
 If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
+
+#### Limits
+
+A scenario may take 60 turns, 15 minutes and $3, unless `--max-turns`, `--max-minutes` or `--max-dollars` says otherwise. One that reaches a limit ends there and fails, and the Walkthrough says which limit it was. The expectations are still checked, to show what the coach had done by then.
+
+- **Turns** are the coach's, as Claude Code counts them: each tool call is one, and so is the reply it ends with. So a message from the runner takes the coach at least one.
+- **Minutes** run from the start of the scenario until its last verdict. A program that's still going is asked to stop (`SIGTERM`) and has 5 seconds to say what it cost. Then it's killed, with all it started.
+- **Dollars** are what the coach, the runner and the judge say they cost, together. They're Claude Code's own estimates, by the API's prices. An answer that's underway when the money runs out is still paid for, so a scenario can end a little over.
+
+The Walkthrough's table has what each run took, with "at least" if a program ended without saying what it cost. The run's own section names the model the coach's session said it was.
+
+#### The real coach, runner and judge
+
+```sh
+npm run acceptance -- --coach acceptance/claude/coach --runner acceptance/claude/runner --judge acceptance/claude/judge
+```
+
+These start Claude Code (`claude`, from the `PATH`) with the login of whoever runs them, so **they cost money and never run in CI**, whose tests put a stand-in in its place.
+
+**The coach** is the one in the [coach's VM](docs/home-server.md#the-coachs-vm). [`service/coach-project.ts`](service/coach-project.ts) fills its folder and its settings from the same files `coach vm update` uses, but from this checkout: the Coaching Framework, `.mcp.json` with the scenario's server, and the VM's permission rules. Like the VM it names no model, so it gets the account's default, unless `--coach-model` names one. It's one Claude Code session, resumed for each of the runner's messages.
+
+**The runner and the judge** are a model with no tools, in an empty folder and with a system prompt of their own. The model is `MODEL` in [`no-tools.ts`](acceptance/claude/no-tools.ts), unless `--runner-model` or `--judge-model` names another.
+
+**The fence** is there because these sessions run as the developer, on a machine that can hold private data. It's harder than the VM's, and [`fence.ts`](acceptance/claude/fence.ts) has it:
+
+- **Tools.** The coach has the server's, `Read`, and `ToolSearch` (which finds the server's). The others don't exist in the session, and whatever isn't allowed is refused without asking. In the VM, a web search or fetch asks the runner first.
+- **Reading** is only allowed in the coach's own folder. In the VM it's allowed everywhere, because there's nothing in it to read.
+- **Nothing of the developer's:** no settings, skills, plugins, hooks, memory, `CLAUDE.md`, connectors or other MCP servers, and no environment variables but `PATH` and `HOME`. Claude Code still tells each session the email address of the login, as it does in the VM, so the Walkthrough leaves out email addresses and the path of the home directory.
+- **It's checked every time.** Claude Code says what each session starts with. If that's anything more, or the server isn't connected, the session is stopped and the scenario fails. The names of what was too much go to the terminal and not into the Walkthrough. Claude Code's own built-in plugins are let through.
+
+Claude Code also reads instructions from the folders above the one it's in, and reads none at all in its own temporary folder (`claude-<uid>`), which would leave the coach without the Coaching Framework. So the coach refuses to start in either, and you have to set `TMPDIR` to another folder.
+
+The coach's sessions are kept with the login's others until Claude Code cleans them up. All that's in them is synthetic.
 
 #### What the Walkthrough shows of a session
 
@@ -323,16 +356,18 @@ Besides the conversation and the expectations, it lists the tools the coach call
 
 #### The judge is a program too
 
-`--judge` is only needed if a scenario has a `conversation` expectation. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH` and `HOME`: it isn't told where the server is, and it's meant to be a model with no tools.
+`--judge` is only needed if a scenario has a `conversation` expectation. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` and perhaps `ACCEPTANCE_MODEL`: it isn't told where the server is, and it's meant to be a model with no tools.
 
 - **On stdin** it gets `{"statement": "…", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …]}`: the conversation as the runner saw it, without the tool calls.
-- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the coach's line that decides it, copied word for word from one of the coach's messages, Markdown included. For something the coach should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. Other fields are ignored.
+- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the coach's line that decides it, copied word for word from one of the coach's messages, Markdown included. For something the coach should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
 
 **The run checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number. A verdict whose quote is missing, made up or the runner's is **unclear**, and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote and the reason. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
 
 #### The code
 
 - [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command. What a run took (cost, turns and duration) is the `usage` of its `ScenarioRun`.
+- [`limits.ts`](acceptance/limits.ts) has the limits, and counts what a scenario takes.
+- [`claude/`](acceptance/claude/) has the programs that play the coach, the runner and the judge with Claude Code.
 - [`kept.ts`](acceptance/kept.ts) keeps the runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
 - [`check.ts`](acceptance/check.ts) checks the files without playing them. [`call-problems.ts`](acceptance/call-problems.ts) compares a tool call with the tool's schemas.
 - [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/conversation.ts`](acceptance/expectations/conversation.ts).
@@ -398,7 +433,7 @@ A few tests go beyond the seam:
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
-- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn.
+- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn. `test/acceptance-claude.test.ts` tests the programs that use Claude, with a stand-in for Claude Code ([`test/claude.ts`](test/claude.ts)): it shows what they start and what they make of the answer, not that Claude Code keeps to the fence.
 - [`test/acceptance-files.test.ts`](test/acceptance-files.test.ts) checks the scenario files and starting points in the repo (see [Acceptance Runs](#acceptance-runs)), and that the check finds what's wrong with broken ones. When you rename a tool or field, update them too.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 

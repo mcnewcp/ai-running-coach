@@ -12,4 +12,4 @@ if (JSON.stringify(conversation) !== JSON.stringify(messages.slice(0, conversati
   process.exit(1);
 }
 const next = messages[conversation.length];
-console.log(JSON.stringify(next ? { says: next.text } : { done: true }));
+console.log(JSON.stringify({ ...(next ? { says: next.text } : { done: true }), dollars: 0.01 }));

@@ -2,6 +2,7 @@
 // scenarios and this coach, what are the verdicts and the Walkthrough? No
 // Claude login, and no spend.
 import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
@@ -61,10 +62,10 @@ describe("an Acceptance Run", () => {
     });
   });
 
-  it("counts the turns it took and the time, and has no cost if the coach doesn't tell", async () => {
+  it("counts the turns it took and the time, and has no cost if nobody tells", async () => {
     const started = performance.now();
-    const { usage } = await run();
-    expect(usage).toMatchObject({ cost: null, turns: 2 });
+    const { usage } = await run(undefined, { runner: shell(`echo '{"says": "Hi!"}'`), coach: shell("exit 3") });
+    expect(usage).toMatchObject({ cost: null, turns: 0, atLeast: true });
     expect(usage.seconds).toBeGreaterThan(0);
     expect(usage.seconds).toBeLessThanOrEqual((performance.now() - started) / 1000);
   });
@@ -193,8 +194,8 @@ describe("the Walkthrough", () => {
     const inOrder = [
       "# Walkthrough",
       "| Scenario | Verdict | Cost | Turns | Duration |",
-      "| A Run reported with its Shoe | ✅ Passed | – | 2 | ",
-      "| The same, gone wrong | ❌ Failed | – | 2 | ",
+      "| A Run reported with its Shoe | ✅ Passed | $0.13 | 4 | ",
+      "| The same, gone wrong | ❌ Failed | $0.13 | 4 | ",
       "## A Run reported with its Shoe",
       "Wednesday 2028-01-12, 18:30 (America/Chicago)",
       "They ran 4.2 miles in 41:10 this evening.",
@@ -230,6 +231,12 @@ describe("the Walkthrough", () => {
     const outcome = await run(changed({ expectations: [runToday([])] }), replaying(turns));
     expect(outcome.walkthrough).toContain("> Your week:\n>\n> ## Passed\n>\n> All good.");
   });
+});
+
+it("the Walkthrough leaves out what Claude Code knows of whoever is logged in", async () => {
+  const says = `I have your address, someone.else+runs@mail.example.org, and I work in ${homedir()}/somewhere.`;
+  const outcome = await run(changed({ expectations: [runToday([])] }), replaying([{ runner: "Hi!", coach: [{ says }] }]));
+  expect(outcome.walkthrough).toContain("I have your address, [an email address], and I work in ~/somewhere.");
 });
 
 describe("a scenario that can't be played to its end", () => {

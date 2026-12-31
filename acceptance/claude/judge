@@ -1,0 +1,3 @@
+#!/bin/sh
+# Plays the judge with Claude Code: judge.ts, whatever folder it's started in.
+exec node "$(dirname "$(readlink -f "$0")")/judge.ts"
