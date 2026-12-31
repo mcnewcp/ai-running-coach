@@ -38,10 +38,11 @@ A scenario that reaches one of these limits ends there, and fails:
 
 acceptance/claude/ has the three programs that use Claude: coach, runner and judge. They cost money.`;
 
-// Exiting removes the stores and stops the coach.
-process.once("SIGINT", () => process.exit(130));
-process.once("SIGTERM", () => process.exit(143));
-process.once("SIGHUP", () => process.exit(129));
+// Exiting removes the stores and stops the coach. Not `once`: a second signal
+// would then end the process in the middle of that.
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
+process.on("SIGHUP", () => process.exit(129));
 
 const options = readOptions();
 if (options === "help") {
