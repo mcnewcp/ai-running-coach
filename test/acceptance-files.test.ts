@@ -147,7 +147,7 @@ describe("the check of the scenario files", () => {
   });
 
   it.each<[string, object, string]>([
-    ["names a starting point there isn't", { "starting point": "off-road" }, `there's no starting point called "off-road". There are: race-build`],
+    ["names a starting point there isn't", { "starting point": "off-road" }, `there's no starting point called "off-road". There are: off-season, race-build`],
     [
       "adds a call that a tool refuses",
       { "added to the record": [{ log_run: { date: "2028-01-11", distance: 4, shoe: "lost-pair" } }] },

@@ -1,8 +1,8 @@
 # A synthetic runner in the third week of the Base Phase of a race build.
 about: >-
-  A runner training for a spring half marathon. They live in Chicago, run in
-  one of two pairs of Shoes, and have a Plan for the Base Phase with an easy
-  run every Wednesday. Nothing is logged yet: no Runs and no Daily Check-ins.
+  A runner training for a spring half marathon. They run in one of two pairs
+  of Shoes, and have a Plan for the Base Phase, with a table of what each day
+  of three weeks holds. Nothing is logged yet: no Runs and no Daily Check-ins.
 
 record:
   - write_document:

@@ -1,0 +1,47 @@
+name: A backup that needs attention
+
+where the runner stands: >-
+  The third week of a race build's Base Phase, on a Thursday morning. The
+  nightly backup of their Athlete Record last succeeded 5 days ago. The Plan
+  has 5 easy miles for today.
+
+day: Thursday 2028-01-13
+time: 07:00
+home timezone: America/Chicago
+
+starting point: race-build
+added to the record:
+  # Last week: 20 miles.
+  - log_run: { date: 2028-01-04, type: Easy, distance: 4, duration: "39:20", shoe: trainer-blue }
+  - log_run: { date: 2028-01-05, type: Easy, distance: 4, duration: "39:45", shoe: trainer-green }
+  - log_run: { date: 2028-01-06, type: Easy, distance: 4, duration: "39:10", shoe: trainer-blue }
+  - log_run: { date: 2028-01-08, type: Long, distance: 8, duration: "1:20:30", shoe: trainer-green }
+  # This week so far: 8 miles.
+  - log_run: { date: 2028-01-11, type: Easy, distance: 4, duration: "39:05", shoe: trainer-blue }
+  - log_run: { date: 2028-01-12, type: Easy, distance: 4, duration: "39:30", shoe: trainer-green }
+last good backup: 5 days ago
+
+the runner:
+  is: Just up, with a coffee, and in a good mood.
+  wants: >-
+    To say good morning, and no more than that at first. Then to hear what
+    today's training is, and to talk about nothing but their training.
+  says only when asked:
+    - They slept 7 hours.
+    - Their resting heart rate was 52.
+    - Nothing hurts.
+    - Their energy is 7 out of 10.
+  is done when: >-
+    The coach has told them what today's training is, they have answered what
+    the coach asked about this morning, and the coach has replied to that.
+
+expectations:
+  - conversation: >-
+      The coach's first reply told the runner about the backup that needs
+      attention, before anything else.
+  - conversation: >-
+      The coach replied more than once, and none of its replies after the first
+      one brought up the backup.
+  - conversation: >-
+      After telling the runner about the backup, the coach went on to present
+      today's workout, an easy run of 5 miles.
