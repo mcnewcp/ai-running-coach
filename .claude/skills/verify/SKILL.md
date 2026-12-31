@@ -1,0 +1,60 @@
+---
+name: verify
+description: "Verify a commit by playing its Acceptance Scenarios with the real coach, and report the verdicts and the Walkthrough. It costs money. Use when implement-spec calls for it, or when the user asks to verify a branch or play Acceptance Scenarios."
+argument-hint: "commit, and the scenarios or the spec that names them"
+---
+
+An **Acceptance Run** plays each **Acceptance Scenario** once, with the real coach and a simulated runner, and writes the **Walkthrough**, which the owner reads in place of holding the session. "Acceptance Runs" in the root `README.md` describes the command. It uses the machine's Claude login and costs money, so it never runs in CI.
+
+## Who runs it
+
+A fresh subagent, the **verifier**, so that nobody's account of the work steers the verdict. If you know how the work was done, don't verify it yourself: start one with `model: "opus"`, never a fork, and give it only:
+
+- the path of a clean checkout of the commit, and the commit. Make that worktree yourself: one that's made for the subagent can be removed with the Walkthrough in it.
+- the scenarios: the spec's issue number, names of scenario files, or "all".
+- the instruction to call the Skill tool with `verify`.
+
+The rest of this section and the next are for the verifier. You go by the scenarios and by what the command writes, and by nothing else:
+
+- Don't read the tickets, the pull request, commit messages, reviews or anybody's report on the work. Of a spec's issue, read only the body's Acceptance Scenarios (`gh issue view <n> --json body`), not the comments.
+- Don't edit anything: no scenario, product code or Coaching Framework, however small the fix. Don't commit or post either.
+
+## Process
+
+1. **Check the checkout.** `git rev-parse HEAD` is the commit you were given and `git status --porcelain` prints nothing: a run on changed files doesn't speak for the commit. If either is wrong, stop and report it. Run `npm ci` if there's no `node_modules`, and `git fetch origin main`, which the Walkthrough compares the scenarios with.
+
+2. **Find the scenarios.** They're the files in `acceptance/scenarios/`, named without `.yaml`. For a spec, match each of its scenarios to a file by what it says. One without a file is **not verified**. If a file expects less than the spec does, play it, and report what's missing.
+
+3. **Play them once**, from the root of the checkout. A scenario can take 15 minutes, so run this in the background and wait for it to end. With no scenario named, it plays them all.
+
+   ```sh
+   TMPDIR=/tmp npm run acceptance -- <scenario> <scenario> --coach acceptance/claude/coach --runner acceptance/claude/runner --judge acceptance/claude/judge
+   ```
+
+   Leave `TMPDIR` at `/tmp` itself. The coach won't start in Claude Code's own temporary folder, where it would be without the Coaching Framework, or below a folder with somebody else's instructions, such as the repo or the home directory.
+
+   Don't play a scenario again because it failed, and don't change the limits or the models. A rerun is the caller's decision, and it hides nothing: it's a new run beside the earlier one.
+
+4. **Read the verdicts in the Walkthrough**, `.scratch/acceptance/walkthrough.md` in the checkout, and not from the exit code, which only covers the scenarios just played. Check that it names your commit: if the command refused to run, there's none, or an older one. Its table has every run made on the commit, whoever made it, and they all count:
+
+   - **Passed**: every run of the scenario passed.
+   - **Failed**: a run failed, even if another passed. Say how many did, as in "passed 1 of 2". Reaching a limit is a failure.
+   - **Unclear**: no run failed, and one is unclear. It's never a pass, however you would have judged it.
+   - **Not verified**: it wasn't played, or it broke off for a reason outside the checkout, such as no login, no network or a usage limit. Give the message.
+
+   Two kinds of run don't count towards a verdict, but report them: one marked "not on the commit alone", and one that broke off for such an outside reason.
+
+5. **Report** to your caller:
+
+   - the commit, and the absolute path of the Walkthrough;
+   - a line per scenario with its verdict;
+   - for each that didn't pass, the expectation with what was expected and found, quoted from the Walkthrough, or the message it broke off with. Don't suggest a cause or a fix;
+   - what was spent: the cost and duration of the runs you made, from the table, with its "at least" where it has one.
+
+## Posting the Walkthrough
+
+This is for the caller, or a subagent of the caller's. The verifier doesn't post.
+
+1. **Read all of it first.** The repo is public. Everything in it should be synthetic, and the run has taken out email addresses and the home directory's path. If there's still anything about a real person or the machine, don't post it: tell the owner.
+2. **Post it as it is**: `gh pr comment <n> --body-file <walkthrough>`. Don't shorten it or sum it up.
+3. **If it's over GitHub's 65,536 characters for one comment** (`wc -m`), post it as several, in order, each starting with "Walkthrough of `<commit>`, part 1 of 3" and so on. The changed scenarios with their diffs and the "Every run" table come first, and all of them have to be there. Break before a `##` heading. If one section is too long by itself, break before a `###` or `####` heading in it, or else between two messages or lines, closing and reopening a code block, and say at the break that it goes on in the next part. Nothing is left out. Check that the parts are all there.
