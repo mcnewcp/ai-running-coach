@@ -30,7 +30,7 @@ export type TitledRun = { title: string; run: AnyRun };
 
 const UNTOLD: Branch = { commit: null, changes: { unknown: "the Walkthrough was written without a look at the branch" } };
 
-const UNCOMMITTED = "**⚠️ Played with changes that aren't in the commit, so this run doesn't speak for it.**";
+const UNCOMMITTED = "**⚠️ Played with changes that aren't in the commit, so this Acceptance Run doesn't speak for it.**";
 
 /** What comes first, about all the runs and the branch. */
 const OPENING: ((runs: TitledRun[], branch: Branch) => string)[] = [
@@ -65,6 +65,6 @@ export function walkthrough(runs: AnyRun[], branch: Branch = UNTOLD): string {
 function titles(runs: AnyRun[]): TitledRun[] {
   const byScenario = Map.groupBy(runs, ({ scenario }) => scenario.id);
   return [...byScenario.values()].flatMap((same) =>
-    same.map((run, index) => ({ title: `${run.scenario.name}${same.length > 1 ? ` (run ${index + 1} of ${same.length})` : ""}`, run })),
+    same.map((run, index) => ({ title: `${run.scenario.name}${same.length > 1 ? ` (Acceptance Run ${index + 1} of ${same.length})` : ""}`, run })),
   );
 }

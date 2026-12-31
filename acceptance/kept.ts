@@ -1,5 +1,5 @@
 // The runs made on a commit. They're all kept, so that a scenario that passes
-// one time in three shows up as that (README, "Every run is kept").
+// one time in three shows up as that (README, "Every Acceptance Run is kept").
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ export function keptRuns(checkout: string): KeptRuns {
         writeFileSync(`${file}.part`, JSON.stringify(kept, null, 2));
         renameSync(`${file}.part`, file);
       };
-      keep({ ...begun, verdict: "failed", problem: "The run was killed, or is still going. What happened in it isn't here." }, null, !committed);
+      keep({ ...begun, verdict: "failed", problem: "The Acceptance Run was killed, or is still going. What happened in it isn't here." }, null, !committed);
       return (run) => keep(run, run.usage, !committed || !asCommitted());
     },
     all: () =>

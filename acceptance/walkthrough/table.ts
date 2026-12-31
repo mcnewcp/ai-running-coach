@@ -12,10 +12,10 @@ export function table(runs: TitledRun[], { commit }: Branch): string {
     return [title, `${VERDICTS[run.verdict]}${marks.length > 0 ? ` ⚠️ ${marks.join(", ")}` : ""}`, ...took(run.usage)];
   });
   return [
-    "## Every run",
+    "## Every Acceptance Run",
     commit
-      ? `These are all the runs made on the branch's current commit, \`${commit.slice(0, 7)}\`, reruns too.`
-      : "These runs weren't made on a commit.",
+      ? `These are all the Acceptance Runs made on the branch's current commit, \`${commit.slice(0, 7)}\`, one for each time a scenario was played.`
+      : "These Acceptance Runs weren't made on a commit.",
     [COLUMNS, COLUMNS.map(() => "---"), ...rows].map((cells) => `| ${cells.map(cell).join(" | ")} |`).join("\n"),
   ].join("\n\n");
 }

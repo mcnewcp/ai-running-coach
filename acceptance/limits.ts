@@ -1,6 +1,5 @@
 // What a scenario may take, and what it took. A coach stuck in a loop, or a
 // runner who is never done, ends by one of these.
-
 import type { Player } from "./setup";
 
 export type Limits = {

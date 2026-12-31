@@ -13,7 +13,7 @@ export function setup({ setup, usage: { models } }: ScenarioRun): string {
   });
   return [
     "### How it was played",
-    ...(odd.length === 0 ? [] : [`**⚠️ Not played as a verified run is: ${odd.join(", ")}. It doesn't show what the real coach does within the usual limits.**`]),
+    ...(odd.length === 0 ? [] : [`**⚠️ Not played as it is to verify a commit: ${odd.join(", ")}. It doesn't show what the real coach does within the usual limits.**`]),
     list([...players, `It may take ${inWords(setup.limits)}.${isUsual(setup.limits) ? "" : ` The usual is ${inWords(LIMITS)}.`}`]),
   ].join("\n\n");
 }

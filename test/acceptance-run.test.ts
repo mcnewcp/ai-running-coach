@@ -219,7 +219,7 @@ describe("the Walkthrough", () => {
   it("says who played each run and within what limits, and marks one that wasn't played as a verified one is", async () => {
     const { walkthrough: text } = await run(undefined, { limits: { turns: 60, minutes: 15, dollars: 100 } });
     expect(text).toContain("| ✅ Passed ⚠️ stand-ins for the coach and the runner, other limits |");
-    expect(text).toContain("**⚠️ Not played as a verified run is: stand-ins for the coach and the runner, other limits.");
+    expect(text).toContain("**⚠️ Not played as it is to verify a commit: stand-ins for the coach and the runner, other limits.");
     expect(text).toContain("- **The coach** was a program from outside the repo, on stand-in-coach.\n- **The runner** was a program from outside the repo.\n");
     expect(text).toContain("It may take 60 turns, 15 minutes and $100.00. The usual is 60 turns, 15 minutes and $3.00.");
     // No judge was needed.

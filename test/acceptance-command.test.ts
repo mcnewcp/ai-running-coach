@@ -170,8 +170,8 @@ describe("the runs on the branch's commit", () => {
     const { code } = await start([TRACER, ...passing()]).ended;
     expect(code).toBe(0);
     expect(rows()).toEqual([
-      "A Run reported with its Shoe (run 1 of 2): ❌ Failed",
-      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+      "A Run reported with its Shoe (Acceptance Run 1 of 2): ❌ Failed",
+      "A Run reported with its Shoe (Acceptance Run 2 of 2): ✅ Passed",
     ]);
     expect(written()).toContain(checkout.git("rev-parse", "HEAD").slice(0, 7));
     const [, first, second] = written().split(/^## A Run .*$/m);
@@ -195,8 +195,8 @@ describe("the runs on the branch's commit", () => {
     checkout.git("clean", "--quiet", "--force");
     await start([TRACER, ...passing()]).ended;
     expect(rows()).toEqual([
-      "A Run reported with its Shoe (run 1 of 2): ✅ Passed ⚠️ not on the commit alone",
-      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+      "A Run reported with its Shoe (Acceptance Run 1 of 2): ✅ Passed ⚠️ not on the commit alone",
+      "A Run reported with its Shoe (Acceptance Run 2 of 2): ✅ Passed",
     ]);
     const [, first, second] = written().split(/^## A Run .*$/m);
     expect(first).toContain("Played with changes that aren't in the commit");
@@ -229,8 +229,8 @@ describe("the runs on the branch's commit", () => {
     await start([TRACER, ...passing(), "--max-dollars", "100", "--coach-model", "claude-some-model"]).ended;
     await start([TRACER, ...passing()]).ended;
     expect(rows()).toEqual([
-      "A Run reported with its Shoe (run 1 of 2): ✅ Passed, a model named for the coach, other limits",
-      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+      "A Run reported with its Shoe (Acceptance Run 1 of 2): ✅ Passed, a model named for the coach, other limits",
+      "A Run reported with its Shoe (Acceptance Run 2 of 2): ✅ Passed",
     ]);
     const [, first, second] = written().split(/^## A Run .*$/m);
     expect(first).toContain("It may take 60 turns, 15 minutes and $100.00.");
@@ -243,7 +243,7 @@ describe("the runs on the branch's commit", () => {
     child.kill("SIGTERM");
     await ended;
     expect(rows()).toEqual(["A Run reported with its Shoe: ❌ Failed"]);
-    expect(written()).toContain("The run was cut off");
+    expect(written()).toContain("The Acceptance Run was cut off");
     // With the same parts as any other, and the session as far as it got.
     for (const part of ["The runner's brief", "The conversation", "The tools the coach called", "What changed in the Athlete Record", "Expectations"]) {
       expect(written()).toContain(`### ${part}\n`);
@@ -252,8 +252,8 @@ describe("the runs on the branch's commit", () => {
     expect(written()).toContain("#### Not checked (record)");
     await start([TRACER, ...passing()]).ended;
     expect(rows()).toEqual([
-      "A Run reported with its Shoe (run 1 of 2): ❌ Failed",
-      "A Run reported with its Shoe (run 2 of 2): ✅ Passed",
+      "A Run reported with its Shoe (Acceptance Run 1 of 2): ❌ Failed",
+      "A Run reported with its Shoe (Acceptance Run 2 of 2): ✅ Passed",
     ]);
   });
 
@@ -282,7 +282,7 @@ describe("the runs on the branch's commit", () => {
     checkout.commit();
     await start([TRACER, ...failing()]).ended;
     expect(checkout.git("status", "--porcelain")).toBe("");
-    expect(written()).toMatch(/^# Walkthrough\n\n## Scenarios changed on this branch\n[^]*-.*4 easy miles\.\n[^]*## Every run\n/);
+    expect(written()).toMatch(/^# Walkthrough\n\n## Scenarios changed on this branch\n[^]*-.*4 easy miles\.\n[^]*## Every Acceptance Run\n/);
     expect(written()).not.toContain(folder);
     expect(written()).not.toContain(hostname());
   });
@@ -292,7 +292,7 @@ describe("the runs on the branch's commit", () => {
     await start([TRACER, ...failing()]).ended;
     await start([TRACER, ...passing()]).ended;
     expect(rows()).toHaveLength(2);
-    expect(written()).toContain("These runs weren't made on a commit.");
+    expect(written()).toContain("These Acceptance Runs weren't made on a commit.");
     expect(written()).toContain("It can't be told whether scenarios changed.");
   });
 });

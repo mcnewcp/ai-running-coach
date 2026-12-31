@@ -1,7 +1,7 @@
 // The programs that play the coach and the runner for real, with a stand-in
 // for Claude Code: what they start it with, and what they make of what it
 // does. That Claude Code itself keeps to the fence is for a real session to
-// show (README, "The real coach and runner").
+// show (README, "The real coach, runner and judge").
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";

@@ -4,7 +4,7 @@ description: "Verify a commit by playing its Acceptance Scenarios with the real 
 argument-hint: "commit, and the scenarios or the spec that names them"
 ---
 
-An **Acceptance Run** plays each **Acceptance Scenario** once, with the real coach and a simulated runner, and writes the **Walkthrough**, which the owner reads in place of holding the session. "Acceptance Runs" in the root `README.md` describes the command. It uses the machine's Claude login and costs money, so it never runs in CI.
+An **Acceptance Run** is one **Acceptance Scenario** played once, with the real coach and a simulated runner. The command plays the scenarios it's given and writes the **Walkthrough**, which the owner reads in place of holding the sessions. "Acceptance Runs" in the root `README.md` describes the command. It uses the machine's Claude login and costs money, so CI never does this.
 
 ## Who runs it
 
@@ -21,7 +21,7 @@ The rest of this section and the next are for the verifier. You go by the scenar
 
 ## Process
 
-1. **Check the checkout.** `git rev-parse HEAD` is the commit you were given and `git status --porcelain` prints nothing: a run on changed files doesn't speak for the commit. If either is wrong, stop and report it. Run `npm ci` if there's no `node_modules`, and `git fetch origin main`, which the Walkthrough compares the scenarios with.
+1. **Check the checkout.** `git rev-parse HEAD` is the commit you were given and `git status --porcelain` prints nothing: an Acceptance Run on changed files doesn't speak for the commit. If either is wrong, stop and report it. Run `npm ci` if there's no `node_modules`, and `git fetch origin main`, which the Walkthrough compares the scenarios with.
 
 2. **Find the scenarios.** They're the files in `acceptance/scenarios/`, named without `.yaml`. For a spec, match each of its scenarios to a file by what it says. One without a file is **not verified**. If a file expects less than the spec does, play it, and report what's missing.
 
@@ -33,28 +33,30 @@ The rest of this section and the next are for the verifier. You go by the scenar
 
    Leave `TMPDIR` at `/tmp` itself. The coach won't start in Claude Code's own temporary folder, where it would be without the Coaching Framework, or below a folder with somebody else's instructions, such as the repo or the home directory.
 
-   Don't play a scenario again because it failed, and don't change the limits or the models. A rerun is the caller's decision, and it hides nothing: it's a new run beside the earlier one.
+   Don't play a scenario again because it failed, and don't change the limits or the models. Playing it again is the caller's decision, and it hides nothing: it's a new Acceptance Run beside the earlier one.
 
-4. **Read the verdicts in the Walkthrough**, `.scratch/acceptance/walkthrough.md` in the checkout, and not from the exit code, which only covers the scenarios just played. Check that it names your commit: if the command refused to run, there's none, or an older one. Its table has every run made on the commit, whoever made it, and they all count:
+   If you have to stop it, signal its whole process group, as in `kill -TERM -- -<group>` with the group from `ps -o pgid= -p <pid>`. A signal sent to `npm` alone doesn't reach it: the scenario goes on playing, and spending.
 
-   - **Passed**: every run of the scenario passed.
-   - **Failed**: a run failed, even if another passed. Say how many did, as in "passed 1 of 2". Reaching a limit is a failure.
-   - **Unclear**: no run failed, and one is unclear. It's never a pass, however you would have judged it.
+4. **Read the verdicts in the Walkthrough**, `.scratch/acceptance/walkthrough.md` in the checkout, and not from the exit code, which only covers the scenarios just played. Check that it names your commit: if the command refused to run, there's none, or an older one. Its table has every Acceptance Run made on the commit, whoever made it, and they all count:
+
+   - **Passed**: every Acceptance Run of the scenario passed.
+   - **Failed**: one failed, even if another passed. Say how many did, as in "passed 1 of 2". Reaching a limit is a failure.
+   - **Unclear**: none failed, and one is unclear. It's never a pass, however you would have judged it.
    - **Not verified**: it wasn't played, or it broke off for a reason outside the checkout, such as no login, no network or a usage limit. Give the message.
 
-   Two kinds of run don't count towards a verdict, but report them: one marked "not on the commit alone", and one that broke off for such an outside reason.
+   Two kinds don't count towards a verdict, but report them: one that's marked with ⚠️ in the table, and one that broke off for such an outside reason. The marks are for changes that aren't in the commit ("not on the commit alone"), a stand-in for one of the three programs, a named model and other limits.
 
 5. **Report** to your caller:
 
    - the commit, and the absolute path of the Walkthrough;
    - a line per scenario with its verdict;
    - for each that didn't pass, the expectation with what was expected and found, quoted from the Walkthrough, or the message it broke off with. Don't suggest a cause or a fix;
-   - what was spent: the cost and duration of the runs you made, from the table, with its "at least" where it has one.
+   - what was spent: the cost and duration of the Acceptance Runs you made, from the table, with its "at least" where it has one.
 
 ## Posting the Walkthrough
 
 This is for the caller, or a subagent of the caller's. The verifier doesn't post.
 
-1. **Read all of it first.** The repo is public. Everything in it should be synthetic, and the run has taken out email addresses and the home directory's path. If there's still anything about a real person or the machine, don't post it: tell the owner.
+1. **Read all of it first.** The repo is public. Everything in it should be synthetic, and the command has taken out email addresses and the home directory's path. If there's still anything about a real person or the machine, don't post it: tell the owner.
 2. **Post it as it is**: `gh pr comment <n> --body-file <walkthrough>`. Don't shorten it or sum it up.
-3. **If it's over GitHub's 65,536 characters for one comment** (`wc -m`), post it as several, in order, each starting with "Walkthrough of `<commit>`, part 1 of 3" and so on. The changed scenarios with their diffs and the "Every run" table come first, and all of them have to be there. Break before a `##` heading. If one section is too long by itself, break before a `###` or `####` heading in it, or else between two messages or lines, closing and reopening a code block, and say at the break that it goes on in the next part. Nothing is left out. Check that the parts are all there.
+3. **If it's over GitHub's 65,536 characters for one comment** (`wc -m`), post it as several, in order, each starting with "Walkthrough of `<commit>`, part 1 of 3" and so on. The changed scenarios with their diffs and the "Every Acceptance Run" table come first, and all of them have to be there. Break before a `##` heading. If one section is too long by itself, break before a `###` or `####` heading in it, or else between two messages or lines, closing and reopening a code block, and say at the break that it goes on in the next part. Nothing is left out. Check that the parts are all there.

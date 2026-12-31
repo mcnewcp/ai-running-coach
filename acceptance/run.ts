@@ -74,7 +74,7 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, j
     return { scenario, setup, session, problem, changes, findings, verdict: problem === null ? overall(findings) : "failed", usage: meter.usage };
   };
   begun?.(() => {
-    const run = outcome("The run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here.");
+    const run = outcome("The Acceptance Run was cut off. If the coach was in the middle of a turn, what it did in that turn isn't here.");
     return { ...run, usage: { ...run.usage, atLeast: true } };
   });
 
