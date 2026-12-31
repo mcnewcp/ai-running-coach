@@ -8,7 +8,7 @@ This repo holds the **Coaching Framework** (the coaching method, which isn't abo
 - Domain vocabulary: [`GLOSSARY.md`](GLOSSARY.md)
 - Architecture decisions: [`docs/adr/`](docs/adr/)
 
-**Status:** v0.1 in progress. See the issue tracker.
+**Status:** v0.1 is done, and in daily use since the cutover. What comes next is in the [issue tracker](https://github.com/mcnewcp/ai-running-coach/issues).
 
 ## The domain interface
 
@@ -174,7 +174,7 @@ Only one process at a time may write to the stores. So the server and the import
 
 ### Importing the archive
 
-The runner's history comes from the private archive repo, through a re-runnable import that makes the stores hold what the archive does. It's deterministic: running it again straight after changes nothing on disk. To run it on the installed service's stores, see [docs/home-server.md](docs/home-server.md#importing-the-archive).
+The runner's history came from the private archive repo, through a re-runnable import that makes the stores hold what the archive does. The final import ran on 2026-12-26 (#16), and the archive is now read-only. **Never run the import on the record in use**: it would replace everything recorded since. It's still there for empty stores and for development. It's deterministic: running it again straight after changes nothing on disk. How it runs on the installed service's stores is in [docs/home-server.md](docs/home-server.md#importing-the-archive).
 
 ```sh
 npm run import -- <archive> --database <file> --documents <folder> [--extraction <folder>] [--dry-run | --yes]
