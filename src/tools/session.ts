@@ -1,5 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { backupWarning } from "../backup-state";
+import type { Clock } from "../clock";
 import { WEEKDAYS } from "../core/calendar";
 import { getCoachingContext, RECENT_RUN_DAYS, today } from "../core/session";
 import type { Stores } from "../core/stores";
@@ -8,7 +10,7 @@ import { documentSchema, phaseSchema, programSchema, structured } from "./shared
 import { shoeSchema } from "./shoes";
 
 /** The session tools: what day it is, and what a coaching session starts from. */
-export function registerSessionTools(server: McpServer, stores: Stores, backupWarning: () => string | null) {
+export function registerSessionTools(server: McpServer, stores: Stores, clock: Clock, backupState: string | null) {
   server.registerTool(
     "today",
     {
@@ -21,7 +23,7 @@ export function registerSessionTools(server: McpServer, stores: Stores, backupWa
       outputSchema: localDaySchema,
       annotations: { readOnlyHint: true },
     },
-    async ({ timezone }) => structured(await today(stores.documents, new Date(), timezone)),
+    async ({ timezone }) => structured(await today(stores.documents, clock(), timezone)),
   );
 
   server.registerTool(
@@ -67,7 +69,11 @@ export function registerSessionTools(server: McpServer, stores: Stores, backupWa
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ timezone }) => structured({ ...(await getCoachingContext(stores, new Date(), timezone)), backupWarning: backupWarning() }),
+    async ({ timezone }) => {
+      const now = clock();
+      const context = await getCoachingContext(stores, now, timezone);
+      return structured({ ...context, backupWarning: backupState === null ? null : backupWarning(backupState, now) });
+    },
   );
 }
 
