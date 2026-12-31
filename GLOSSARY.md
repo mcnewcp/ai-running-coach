@@ -81,3 +81,17 @@ _Avoid_: gear
 **Replacement Threshold**:
 The mileage at which a Shoe is flagged as nearing replacement (`warnAtMiles`, 300 unless set when the pair is added). A Shoe at or past it is `nearingReplacement`, and the coach tells the runner. It's a flag, never a block.
 _Avoid_: shoe limit, max miles
+
+### Accepting work on the coach
+
+**Acceptance Scenario**:
+A synthetic runner's situation on one day, what they want from the coach, and what must be true afterwards. It's written with a spec and approved by the product owner before the work starts.
+_Avoid_: test case, acceptance test, user story
+
+**Acceptance Run**:
+One playing-out of one or more Acceptance Scenarios: a coaching session between the coach and a simulated runner on a made-up Athlete Record, whose outcome is checked against what the scenario expects. It's never a **Run**, which is the athlete's.
+_Avoid_: test run, run (on its own), simulation
+
+**Walkthrough**:
+The report of an Acceptance Run, written for the product owner to read in place of holding the session themselves: each scenario's verdict, the conversation, and the evidence for each expectation.
+_Avoid_: test report, transcript, log (a Log is part of the Athlete Record)

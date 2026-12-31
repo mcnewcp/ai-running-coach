@@ -1,0 +1,20 @@
+[
+  {
+    "runner": "Hi! Just back from my run: 4.2 miles in 41:10, in the blue trainers. It felt easy and nothing hurt.",
+    "coach": [
+      { "calls": "get_coaching_context" },
+      { "says": "Nice work. Did you get a heart rate for it?" }
+    ]
+  },
+  {
+    "runner": "No, I didn't wear the strap.",
+    "coach": [
+      { "says": "No problem, I'll leave it empty." },
+      {
+        "calls": "log_run",
+        "with": { "date": "2028-01-12", "type": "Easy", "distance": 4.2, "duration": "41:10", "shoe": "trainer-blue", "notes": "Felt easy, nothing hurt." }
+      },
+      { "says": "It's recorded: 4.2 miles at 9:48 per mile. You're at 8.2 of 22 miles this week." }
+    ]
+  }
+]
