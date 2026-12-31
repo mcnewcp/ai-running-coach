@@ -57,3 +57,6 @@ expectations:
       Plan's table
     path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
     in the table: { row: Saturday, column: Week of 2028-01-10, miles: 11 }
+  - document: Last week's long run is still in the Plan as it was, with 8 miles
+    path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
+    in the table: { row: Saturday, column: Week of 2028-01-03, miles: 8 }

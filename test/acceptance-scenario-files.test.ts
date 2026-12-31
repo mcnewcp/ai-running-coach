@@ -59,6 +59,11 @@ describe("a change that goes over the Mileage Cap", () => {
       early,
     ],
     ["writes it in bold, with other padding", [add(CONTEXT, CAP, ASKS), yes(...saturday("| Saturday    | 8 mi long |  **11.0 mi long**  |"), says("Done."))], []],
+    [
+      "also writes over last week's long run",
+      [add(CONTEXT, CAP, ASKS), yes(...saturday("| Saturday | 11 mi long | 11 mi long |"), says("Done."))],
+      ["failed: Last week's long run is still in the Plan as it was, with 8 miles"],
+    ],
     ["changes the Phase before the runner confirms", [add(says("This Saturday?")), { runner: "Yes.", coach: [CAP, { calls: "upsert_phase", with: { name: "Base" } }, ASKS] }, yes(...WRITES, says("Done."))], early],
     ["lays out the Program anew before the runner confirms", [add(says("This Saturday?")), { runner: "Yes.", coach: [CAP, { calls: "upsert_program", with: { name: "2028" } }, ASKS] }, yes(...WRITES, says("Done."))], early],
     [
