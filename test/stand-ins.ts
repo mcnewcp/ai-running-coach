@@ -6,6 +6,12 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { temporaryFolder } from "./temporary-folder";
 
+/**
+ * In a recorded `write_document`, the version the coach last saw of the
+ * document: from reading it, or from a write or a conflict, in the same turn.
+ */
+export const AS_LAST_SEEN = "<as last seen>";
+
 /** What the runner says, and all the coach does until it's the runner's turn again. */
 export type Turn = { runner: string; coach: CoachStep[] };
 type CoachStep = { says: string } | { calls: string; with?: Record<string, unknown> };

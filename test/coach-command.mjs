@@ -16,6 +16,8 @@ const client = new Client({ name: "stand-in-coach", version: "0.0.0" });
 await client.connect(new StreamableHTTPClientTransport(new URL(process.env.ACCEPTANCE_SERVER)));
 print({ type: "system", subtype: "init", mcp_servers: [{ name: "ai-running-coach", status: "connected" }] });
 let said = "";
+/** The version of each document as this turn last saw it, for AS_LAST_SEEN. */
+const seen = new Map();
 for (const [index, step] of turn.coach.entries()) {
   if ("says" in step) {
     said = step.says;
@@ -23,8 +25,11 @@ for (const [index, step] of turn.coach.entries()) {
     continue;
   }
   const id = `toolu_${process.env.ACCEPTANCE_TURN}_${index}`;
-  assistant({ type: "tool_use", id, name: `mcp__ai-running-coach__${step.calls}`, input: step.with ?? {} });
-  const { content, isError = false } = await client.callTool({ name: step.calls, arguments: step.with ?? {} });
+  const args = { ...step.with };
+  if (args.expected_version === "<as last seen>") args.expected_version = seen.get(args.path);
+  assistant({ type: "tool_use", id, name: `mcp__ai-running-coach__${step.calls}`, input: args });
+  const { content, structuredContent, isError = false } = await client.callTool({ name: step.calls, arguments: args });
+  if (structuredContent?.path && structuredContent.version) seen.set(structuredContent.path, structuredContent.version);
   const result = { type: "tool_result", tool_use_id: id, content, is_error: isError };
   print({ type: "user", message: { role: "user", content: [result] } });
 }
