@@ -66,6 +66,10 @@ export async function ask({ system, prompt, model = MODEL, dollars }: Question):
   const { subtype, is_error, result: text } = end;
   const cost = end.total_cost_usd ?? undefined;
   if (subtype === "error_max_budget_usd") return { text: null, dollars: cost, model: said };
-  if (is_error || text === undefined) throw new Stopped(`Claude Code ended with an error (${subtype}): ${text ?? ""}`, { dollars: cost, model: said });
+  if (is_error || text === undefined) {
+    // It can name the login or the machine.
+    if (text) console.error(`Claude Code ended with an error (${subtype}): ${text}`);
+    throw new Stopped(`Claude Code ended with an error (${subtype})${text ? ". What it said is on the terminal" : ""}`, { dollars: cost, model: said });
+  }
   return { text, dollars: cost, model: said };
 }

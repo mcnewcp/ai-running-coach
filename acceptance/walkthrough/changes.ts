@@ -1,6 +1,6 @@
 import { diff } from "node:util";
 import type { ScenarioRun } from "../run";
-import { verbatim } from "./markdown";
+import { code, verbatim } from "./markdown";
 
 /** How many unchanged lines to show around those that changed. */
 const AROUND = 2;
@@ -20,7 +20,7 @@ function parts(changes: ScenarioRun["changes"]): string[] {
   return [
     ...(lines.length === 0 ? ["No records changed."] : [verbatim(lines.join("\n"), "diff")]),
     ...documents.flatMap(({ path, before, after }) => [
-      `${before === null ? "Added" : after === null ? "Removed" : "Changed"}: \`${path}\``,
+      `${before === null ? "Added" : after === null ? "Removed" : "Changed"}: ${code(path)}`,
       verbatim(documentDiff(before, after), "diff"),
     ]),
   ];

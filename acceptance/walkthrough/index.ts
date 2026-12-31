@@ -10,6 +10,7 @@ import { changes } from "./changes";
 import { conversation } from "./conversation";
 import { expectations } from "./expectations";
 import { heading } from "./heading";
+import { oneLine } from "./markdown";
 import { withoutPrivate } from "./private";
 import { setup } from "./setup";
 import { table } from "./table";
@@ -65,6 +66,6 @@ export function walkthrough(runs: AnyRun[], branch: Branch = UNTOLD): string {
 function titles(runs: AnyRun[]): TitledRun[] {
   const byScenario = Map.groupBy(runs, ({ scenario }) => scenario.id);
   return [...byScenario.values()].flatMap((same) =>
-    same.map((run, index) => ({ title: `${run.scenario.name}${same.length > 1 ? ` (Acceptance Run ${index + 1} of ${same.length})` : ""}`, run })),
+    same.map((run, index) => ({ title: `${oneLine(run.scenario.name)}${same.length > 1 ? ` (Acceptance Run ${index + 1} of ${same.length})` : ""}`, run })),
   );
 }

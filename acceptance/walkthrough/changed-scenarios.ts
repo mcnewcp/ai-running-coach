@@ -1,5 +1,5 @@
 import type { Branch, TitledRun } from ".";
-import { verbatim } from "./markdown";
+import { code, verbatim } from "./markdown";
 
 /** The scenario files the branch changed, with their diffs: an approved scenario is only worth something if it's the one that was run. */
 export function changedScenarios(_: TitledRun[], { changes }: Branch): string {
@@ -13,6 +13,6 @@ function said(changes: Branch["changes"]): string[] {
   if (files.length === 0) return [`None: every scenario and starting point is as it was ${left}.`];
   return [
     `These scenarios and starting points aren't as they were ${left}.`,
-    ...files.flatMap(({ change, path, diff }) => [`### ${change}: \`${path}\``, verbatim(diff, "diff")]),
+    ...files.flatMap(({ change, path, diff }) => [`### ${change}: ${code(path)}`, verbatim(diff, "diff")]),
   ];
 }

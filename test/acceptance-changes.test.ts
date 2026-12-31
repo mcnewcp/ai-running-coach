@@ -97,6 +97,17 @@ describe("the Walkthrough's opening", () => {
     expect(text).toContain(`+++ b/${EVENING}\n@@ -0,0 +1 @@\n+name: Evening`);
   });
 
+  it("has the diff even if the branch says that such files have none to show", () => {
+    repo.write(".gitattributes", "*.yaml -diff\n");
+    repo.write(MORNING, "name: Morning\nsleep: 6\n");
+    repo.commit();
+    repo.write(EVENING, "name: Evening\n");
+    const text = opening();
+    expect(text).toContain("-sleep: 7\n+sleep: 6");
+    expect(text).toContain("+name: Evening");
+    expect(text).not.toContain("Binary files");
+  });
+
   it.each([
     ["there's no main branch", () => repo.git("branch", "--delete", "--force", "main"), "has no `main` branch"],
     [

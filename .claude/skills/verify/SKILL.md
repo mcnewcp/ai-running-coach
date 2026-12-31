@@ -42,7 +42,7 @@ The rest of this section and the next are for the verifier. You go by the scenar
    - **Passed**: every Acceptance Run of the scenario passed.
    - **Failed**: one failed, even if another passed. Say how many did, as in "passed 1 of 2". Reaching a limit is a failure.
    - **Unclear**: none failed, and one is unclear. It's never a pass, however you would have judged it.
-   - **Not verified**: it wasn't played, or it broke off for a reason outside the checkout, such as no login, no network or a usage limit. Give the message.
+   - **Not verified**: it wasn't played, or it broke off for a reason outside the checkout, such as no login, no network or a usage limit. Give the message. Claude Code's own is on the terminal and not in the Walkthrough, because it can name the login or the machine: say what it comes to, without those.
 
    Two kinds don't count towards a verdict, but report them: one that's marked with ⚠️ in the table, and one that broke off for such an outside reason. The marks are for changes that aren't in the commit ("not on the commit alone"), a stand-in for one of the three programs, a named model, other limits, one that was stopped ("cut off", or "killed or still going") and one from before the marks were kept ("no word on how it was played").
 
@@ -59,6 +59,6 @@ The rest of this section and the next are for the verifier. You go by the scenar
 
 This is for the caller, or a subagent of the caller's. The verifier doesn't post.
 
-1. **Read all of it first.** The repo is public. Everything in it should be synthetic, and the command has taken out email addresses and the home directory's path. If there's still anything about a real person or the machine, don't post it: tell the owner.
+1. **Read all of it first.** The repo is public. Everything in it should be synthetic, and the command has taken out email addresses, paths outside the repo, ids, the username and the machine's name. If there's still anything about a real person or the machine, don't post it: tell the owner.
 2. **Post it as it is**: `gh pr comment <n> --body-file <walkthrough>`. Don't shorten it or sum it up.
 3. **If it's over GitHub's 65,536 characters for one comment** (`wc -m`), post it as several, in order, each starting with "Walkthrough of `<commit>`, part 1 of 3" and so on. The changed scenarios with their diffs and the "Every Acceptance Run" table come first, and all of them have to be there. Break before a `##` heading. If one section is too long by itself, break before a `###` or `####` heading in it, or else between two messages or lines, closing and reopening a code block, and say at the break that it goes on in the next part. Nothing is left out. Check that the parts are all there.

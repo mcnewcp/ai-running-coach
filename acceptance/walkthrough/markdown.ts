@@ -2,8 +2,32 @@ import type { Verdict } from "../expectations";
 
 export const VERDICTS: Record<Verdict, string> = { passed: "✅ Passed", failed: "❌ Failed", unclear: "❔ Unclear" };
 
+/** What Markdown takes for the end of a line. */
+const LINE_END = /\r\n?|\n/;
+
+/**
+ * `text` without what does something on GitHub rather than say something: HTML,
+ * a comment for one, which could hide what follows, and `@name`, which would
+ * notify whoever is called that. A backslash or an entity for the @ doesn't
+ * prevent that, but a space with no width after it does.
+ */
+const inert = (text: string): string =>
+  text
+    .replace(/&(?=#?\w+;)/g, "&amp;")
+    .replace(/<(?=[a-z/!?])/gi, "&lt;")
+    .replace(/@(?=[a-z\d])/gi, "@&#8203;");
+
+/** `text` in one line, for a title, a statement or an entry in a list. */
+export const oneLine = (text: string): string => inert(text.replace(/\s+/g, " ").trim());
+
 /** `text` as a quotation, so that none of it reads as the Walkthrough's own. */
-export const quoted = (text: string): string => text.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
+export const quoted = (text: string): string => inert(text).split(LINE_END).map((line) => `> ${line}`.trimEnd()).join("\n");
+
+/** `text` after its name: beside it, or as a quotation under it if it has several lines. */
+export const field = (name: string, text: string): string => `**${name}:**${LINE_END.test(text.trim()) ? `\n\n${quoted(text.trim())}` : ` ${oneLine(text)}`}`;
+
+/** A path or the like as code. */
+export const code = (text: string): string => `\`${text.replace(/[\s`]+/g, " ").trim()}\``;
 
 /** `text` as it is, whatever backticks it has in it. `language` is what to colour it as. */
 export function verbatim(text: string, language = "text"): string {

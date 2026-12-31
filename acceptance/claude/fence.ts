@@ -15,8 +15,16 @@ const SERVER = "ai-running-coach";
 export const ENVIRONMENT = {
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   CLAUDE_CODE_DISABLE_ARTIFACT: "1",
+  // An `@` before a path is only text: neither the runner nor the coach's documents can have a file read by it.
+  CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
   ENABLE_CLAUDEAI_MCP_SERVERS: "false",
 };
+
+/** The first version of Claude Code that knows all of the settings below. An older one ignores those it doesn't know, and says nothing. */
+const OLDEST = "2.1.314";
+
+/** How a session is told to treat what isn't allowed: it's refused, and nobody is asked. */
+const PERMISSION_MODE = "dontAsk";
 
 /** What a session has of Claude Code's own tools, and whether it has the server's. */
 export type Has = { tools: string[]; server: boolean };
@@ -30,7 +38,7 @@ export const flags = (has: Has, settings: object): string[] => [
   "--strict-mcp-config",
   "--disable-slash-commands",
   "--no-chrome",
-  "--permission-mode", "dontAsk",
+  "--permission-mode", PERMISSION_MODE,
   "--permission-prompts", "none",
   "--settings", JSON.stringify(settings),
 ];
@@ -61,6 +69,7 @@ export function settingsFor(folder: string, server?: string): Settings {
       ...permissions,
       allow: server ? allow.map((rule) => (rule === "Read" ? `Read(/${folder}/**)` : rule)) : [],
       deny: [...deny, "Read(~/.claude/**)", "Read(~/.claude.json)"],
+      // Since 2.1.257, and 2.1.314.
       blockReadsOutsideWorkingDirectories: true,
       blockWritesOutsideWorkingDirectories: true,
     },
@@ -88,12 +97,27 @@ export function leaks(init: Record<string, unknown>, has: Has): string[] {
   const servers = list("mcp_servers") as { name?: unknown; status?: unknown }[];
   const own = (tool: string) => has.tools.includes(tool) || (has.server && tool.startsWith(`mcp__${SERVER}__`));
   return [
+    ...unfenced(init),
     ...extra("tools", tools.filter((tool) => !own(tool))),
     ...extra("MCP servers", servers.filter(({ name }) => !has.server || name !== SERVER)),
     ...extra("skills", list("skills")!),
     ...extra("plugins", list("plugins")!.filter((plugin) => !partOfClaudeCode(plugin))),
     ...extra("commands", list("slash_commands")!),
     ...(has.server && !servers.some(({ name, status }) => name === SERVER && status === "connected") ? ["the coach's server isn't connected"] : []),
+  ];
+}
+
+/** Why the fence wouldn't hold in a session that starts with `init`, whatever it has. */
+function unfenced({ permissionMode, claude_code_version: version }: Record<string, unknown>): string[] {
+  const numbers = (version: string) => version.split(/[.-]/, 3).map(Number);
+  const older = (one: number[], other: number[]) => {
+    const at = one.findIndex((number, index) => number !== other[index]);
+    return at >= 0 && !(one[at]! > other[at]!);
+  };
+  const known = typeof version === "string" && /^\d+\.\d+\.\d+/.test(version);
+  return [
+    ...(permissionMode === PERMISSION_MODE ? [] : ["it asks for permission in another way than it was told to"]),
+    ...(!known ? ["it doesn't say which version it is"] : older(numbers(version), numbers(OLDEST)) ? [`it's older than ${OLDEST}, which the fence needs`] : []),
   ];
 }
 

@@ -246,7 +246,7 @@ Name a scenario by its file, without `.yaml`, or none to play them all. The Walk
 
 **To stop it, press Ctrl-C, or signal its whole process group** (`kill -TERM -- -<group>`). It then stops the coach, removes the stores and writes the Walkthrough as far as it got. A signal sent to `npm` alone doesn't reach it: the scenario goes on playing, and spending. `SIGINT`, `SIGTERM` and `SIGHUP` (a closed terminal) all work.
 
-**The Walkthrough opens with the scenario files that changed** since the branch left `main`, each with its diff, so that a test can't be loosened unseen. That's scenarios and starting points, added, changed or removed, committed or not. It compares with the merge base of `origin/main`, or of the local `main` if there's no such branch. If there's nothing to compare with, it says that it can't be told. Then comes a table of the Acceptance Runs with their verdict, cost, turns and duration, and then a section for each.
+**The Walkthrough opens with the scenario files that changed** since the branch left `main`, each with its diff, so that a test can't be loosened unseen, whatever a `.gitattributes` says of such files. That's scenarios and starting points, added, changed or removed, committed or not. It compares with the merge base of `origin/main`, or of the local `main` if there's no such branch. If there's nothing to compare with, it says that it can't be told. Then comes a table of the Acceptance Runs with their verdict, cost, turns and duration, and then a section for each.
 
 **A scenario** is one YAML file in [`acceptance/scenarios/`](acceptance/scenarios/), to be read without knowing the code. [`run-with-its-shoe.yaml`](acceptance/scenarios/run-with-its-shoe.yaml) is an example. All of it is synthetic. It has:
 
@@ -332,7 +332,7 @@ They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse 
 
 The command is given a program for each and starts it once per message, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` (see [Limits](#limits)), `ACCEPTANCE_MODEL` if the command names a model for it, and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
 
-- **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, `ACCEPTANCE_TURN` counts the runner's messages from 1, and `ACCEPTANCE_TURNS_LEFT` is how many turns it may still take. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`, whose `num_turns` is for this message and whose `total_cost_usd` is for the whole session so far.
+- **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, `ACCEPTANCE_TURN` counts the runner's messages from 1, and `ACCEPTANCE_TURNS_LEFT` is how many turns it may still take. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`, whose `num_turns` is for this message and whose `total_cost_usd` is for the whole session so far. If the `result` is an error, only its `subtype` goes into the Walkthrough and its text to the terminal, because Claude Code's own errors can name the login or the machine. A program that stops the turn itself says so with the subtype `stopped`, and that text is shown.
 - **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost, and `model`, what gave it. Without `dollars`, the cost counts as unknown. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
 
 If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
@@ -362,9 +362,9 @@ These start Claude Code (`claude`, from the `PATH`) with the login of whoever ru
 **The fence** is there because these sessions run as the developer, on a machine that can hold private data. It's harder than the VM's, and [`fence.ts`](acceptance/claude/fence.ts) has it:
 
 - **Tools.** The coach has the server's, `Read`, and `ToolSearch` (which finds the server's). The others don't exist in the session, and whatever isn't allowed is refused without asking. In the VM, a web search or fetch asks the runner first.
-- **Reading** is only allowed in the coach's own folder. In the VM it's allowed everywhere, because there's nothing in it to read.
-- **Nothing of the developer's:** no settings, skills, plugins, hooks, memory, `CLAUDE.md`, connectors or other MCP servers, and no environment variables but `PATH` and `HOME`. Claude Code still tells each session the email address of the login, as it does in the VM, so the Walkthrough leaves out email addresses and the path of the home directory.
-- **It's checked every time.** Claude Code says what each session starts with. If that's anything more, or the server isn't connected, the session is stopped and the scenario fails. The names of what was too much go to the terminal and not into the Walkthrough. Claude Code's own built-in plugins are let through.
+- **Reading** is only allowed in the coach's own folder. In the VM it's allowed everywhere, because there's nothing in it to read. An `@` before a path in a message is only text (`CLAUDE_CODE_DISABLE_ATTACHMENTS`), and doesn't have the file read.
+- **Nothing of the developer's:** no settings, skills, plugins, hooks, memory, `CLAUDE.md`, connectors or other MCP servers, and no environment variables but `PATH` and `HOME`. Claude Code still tells each session the email address of the login and some of the machine, as it does in the VM. So the Walkthrough leaves out email addresses, paths outside the repo, ids, the username, and the machine's name and kernel version ([`walkthrough/private.ts`](acceptance/walkthrough/private.ts)).
+- **It's checked every time.** Claude Code says what each session starts with. If that's anything more, or the server isn't connected, the session is stopped and the scenario fails. So it is if Claude Code wouldn't refuse what isn't allowed, or is older than 2.1.314: an older one ignores the settings of the fence that it doesn't know, without a word. The names of what was too much go to the terminal and not into the Walkthrough. Claude Code's own built-in plugins are let through.
 
 Claude Code also reads instructions from the folders above the one it's in, and reads none at all in its own temporary folder (`claude-<uid>`), which would leave the coach without the Coaching Framework. So the coach refuses to start in either, and you have to set `TMPDIR` to another folder.
 
@@ -372,7 +372,9 @@ The coach's sessions are kept with the login's others until Claude Code cleans t
 
 #### What the Walkthrough shows of a session
 
-Besides the conversation and the expectations, it lists the tools the coach called, in order, and what changed in the Athlete Record: every record and document is read through the tools when the session starts and again when it ends, and the Walkthrough has the difference, the runner's edits in Obsidian included. A record that only got another number, because a tool wrote it anew, doesn't count as changed.
+What was said is quoted, and what a scenario says is kept to one line or quoted. HTML in either is shown as text, and an `@name` notifies nobody on GitHub.
+
+Besides the conversation and the expectations, the Walkthrough lists the tools the coach called, in order, and what changed in the Athlete Record: every record and document is read through the tools when the session starts and again when it ends, and the Walkthrough has the difference, the runner's edits in Obsidian included. A record that only got another number, because a tool wrote it anew, doesn't count as changed.
 
 #### The judge is a program too
 

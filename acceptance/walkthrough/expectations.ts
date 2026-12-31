@@ -1,6 +1,6 @@
 import type { ScenarioRun } from "../run";
 import type { Expectation } from "../expectations";
-import { verbatim, VERDICTS } from "./markdown";
+import { oneLine, verbatim, VERDICTS } from "./markdown";
 
 /** Each expectation with its verdict and the evidence for it. */
 export function expectations({ scenario, findings }: ScenarioRun): string {
@@ -21,5 +21,5 @@ export function expectations({ scenario, findings }: ScenarioRun): string {
 /** What must be true, after its kind and whether a judge decides that, or did. */
 function stated({ kind, statement, judged }: Expectation, judgeNotAsked = false): string {
   const by = judgeNotAsked ? ", decided by code alone: the judge wasn't asked" : judged === "in part" ? ", judged in part" : judged ? ", judged" : "";
-  return `(${kind}${by.replace(`, ${kind}`, "")}): ${statement}`;
+  return `(${kind}${by.replace(`, ${kind}`, "")}): ${oneLine(statement)}`;
 }

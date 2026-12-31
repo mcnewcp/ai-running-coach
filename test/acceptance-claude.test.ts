@@ -94,11 +94,15 @@ describe("the real coach", () => {
     expect(call.args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--disable-slash-commands"]));
   });
 
+  it.each(["2.1.314", "2.2.0", "3.0.0-beta.1"])("starts with version %s", async (claude_code_version) => {
+    expect((await coach([{ says: "Hello!", init: { claude_code_version } }]).turn()).code).toBe(0);
+  });
+
   it("passes on none of the environment it's started in", async () => {
     const { turn, calls } = coach([{ says: "Hello!" }]);
     await turn("Hi!", { ANTHROPIC_API_KEY: "a-key", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" });
     const { env } = calls()[0]!;
-    expect(env).toMatchObject({ PATH: expect.any(String), HOME: expect.any(String), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+    expect(env).toMatchObject({ PATH: expect.any(String), HOME: expect.any(String), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" });
     for (const name of ["ANTHROPIC_API_KEY", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "ACCEPTANCE_SERVER"]) expect(env).not.toHaveProperty(name);
   });
 
@@ -123,6 +127,11 @@ describe("the real coach", () => {
     ["a plugin", { plugins: [{ name: "their-plugin", path: "/plugins/their-plugin", source: "their-plugin@their-shop" }] }, "plugins it isn't to have (1)"],
     ["a server that isn't connected", { mcp_servers: [{ name: "ai-running-coach", status: "failed" }] }, "the coach's server isn't connected"],
     ["no word on its plugins", { plugins: null }, "it doesn't say which plugins it has"],
+    ["another permission mode", { permissionMode: "default" }, "it asks for permission in another way than it was told to"],
+    ["no word on its permission mode", { permissionMode: null }, "it asks for permission in another way than it was told to"],
+    ["a version that doesn't know the whole fence", { claude_code_version: "2.1.313" }, "it's older than 2.1.314, which the fence needs"],
+    ["a version that only looks newer", { claude_code_version: "2.0.999" }, "it's older than 2.1.314, which the fence needs"],
+    ["no word on its version", { claude_code_version: null }, "it doesn't say which version it is"],
   ])("is stopped if Claude Code starts with %s", async (_, init, reason) => {
     const { turn } = coach([{ says: "Hello!", init }]);
     const { code, lines } = await turn();
@@ -234,10 +243,13 @@ describe("the real runner", () => {
   it.each([
     // It's stopped before it can say what it cost.
     ["starts with a tool", { init: { tools: ["Read"] }, says: "Hi!" }, "tools it isn't to have (1)", {}],
-    ["can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in", { dollars: 0.01, model: MODEL }],
-    ["ends without a cost", { result: { is_error: true, result: "Overloaded", total_cost_usd: null } }, "Overloaded", { model: MODEL }],
+    ["can't log in", { result: { is_error: true, result: "Not logged in" } }, "ended with an error (success). What it said is on the terminal", { dollars: 0.01, model: MODEL }],
+    ["ends without a cost", { result: { subtype: "error_during_execution", is_error: true, result: "Overloaded", total_cost_usd: null } }, "ended with an error (error_during_execution)", { model: MODEL }],
   ])("says so if Claude Code %s, and what that cost if it's known", async (_, answer, reason, cost) => {
-    expect((await runner(answer)).reply).toEqual({ error: expect.stringContaining(reason), ...cost });
+    const { reply } = await runner(answer);
+    expect(reply).toEqual({ error: expect.stringContaining(reason), ...cost });
+    // It can name the login or the machine.
+    expect(JSON.stringify(reply)).not.toMatch(/Not logged in|Overloaded/);
   });
 });
 
@@ -309,7 +321,7 @@ describe("the real judge", () => {
 
   it.each([
     ["the model says something else", { says: "Yes, it did!" }, "The model's answer wasn't a verdict."],
-    ["Claude Code can't log in", { result: { is_error: true, result: "Not logged in" } }, "Not logged in"],
+    ["Claude Code can't log in", { result: { is_error: true, result: "Not logged in" } }, "ended with an error (success)"],
   ])("is unclear if %s", async (_, answer, why) => {
     expect((await judge(answer)).verdict).toEqual({ verdict: "unclear", why: expect.stringContaining(why), dollars: 0.01, model: MODEL });
   });

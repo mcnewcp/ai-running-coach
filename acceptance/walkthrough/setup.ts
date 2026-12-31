@@ -1,14 +1,14 @@
 import { type Limits, LIMITS } from "../limits";
 import type { ScenarioRun } from "../run";
 import { isUsual, oddities, type Player } from "../setup";
-import { list } from "./markdown";
+import { code, list, oneLine } from "./markdown";
 
 /** Who played it, on which models and within what limits. What's out of the ordinary comes first. */
 export function setup({ setup, usage: { models } }: ScenarioRun): string {
   const odd = oddities(setup);
   const players = (Object.entries(setup.players) as [Player, NonNullable<(typeof setup.players)[Player]>][]).map(([player, { program }]) => {
     const model = models[player];
-    return `**The ${player}** was ${program === null ? "a program from outside the repo" : `\`${program}\``}${model ? `, on ${model}` : ""}.`;
+    return `**The ${player}** was ${program === null ? "a program from outside the repo" : code(program)}${model ? `, on ${oneLine(model)}` : ""}.`;
   });
   return [
     "### How it was played",

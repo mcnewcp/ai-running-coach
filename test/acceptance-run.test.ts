@@ -10,6 +10,7 @@ import { acceptanceRun, type RunOptions, type ScenarioRun } from "../acceptance/
 import { readScenarios, type Scenario } from "../acceptance/scenario";
 import type { SessionEvent } from "../acceptance/session";
 import { walkthrough } from "../acceptance/walkthrough";
+import { withoutPrivate } from "../acceptance/walkthrough/private";
 import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
@@ -246,7 +247,77 @@ describe("the Walkthrough", () => {
 it("the Walkthrough leaves out what Claude Code knows of whoever is logged in", async () => {
   const says = `I have your address, someone.else+runs@mail.example.org, and I work in ${homedir()}/somewhere.`;
   const outcome = await run(changed({ expectations: [runToday([])] }), replaying([{ runner: "Hi!", coach: [{ says }] }]));
-  expect(outcome.walkthrough).toContain("I have your address, [an email address], and I work in ~/somewhere.");
+  expect(outcome.walkthrough).toContain("I have your address, [an email address], and I work in [a path].");
+});
+
+describe("what's private to a machine and its login", () => {
+  const machine = { home: "/home/ada", temporary: "/var/tmp/of ada", checkout: "/home/ada/code/coach", host: "analytical.example.net", release: "7.1.2-33-generic", user: "ada" };
+
+  it.each([
+    ["a path in the home directory", "See /home/ada/notes/day-1.md.", "See [a path]."],
+    ["the home directory itself", "It's /home/ada, I think", "It's [a path], I think"],
+    ["one written with a tilde", "in ~/notes/day-1.md", "in [a path]"],
+    ["one with spaces, in quotes", '{"file_path":"/home/ada/My Notes/day 1.md"}', '{"file_path":"[a path]"}'],
+    ["one as a URL", "file:///home/ada/notes and file:///etc/some/file", "[a path] and [a path]"],
+    ["a path in the temporary folder", "ran in /var/tmp/of ada/run-1/coach today", "ran in [a path] today"],
+    ["Claude Code's own name for a folder", "projects/-home-ada-code-coach/memory and -var-tmp-of-ada-run-1", "projects/[a path]/memory and [a path]"],
+    ["another absolute path", "from /mnt/backup/record.sqlite (or `/etc/hosts`)", "from [a path] (or `[a path]`)"],
+    ["the machine's name, long or short", "on analytical.example.net, or Analytical", "on [a name], or [a name]"],
+    ["the system's version", "Linux 7.1.2-33-generic", "Linux [a version]"],
+    ["the username", "Hi ada! Is adamant Ada here?", "Hi [a name]! Is adamant [a name] here?"],
+    ["an id", "session AAAAaaaa-1111-4222-8333-bbbbbbbbbbbb", "session [an id]"],
+    ["an email address", "someone.else+runs@mail.example.org", "[an email address]"],
+    ["an escaped email address", "a.b\\@mail.example.org, a.b%40mail.example.org, a.b@&#8203;mail.example.org", "[an email address], [an email address], [an email address]"],
+  ])("goes: %s", (_, text, left) => {
+    expect(withoutPrivate(text, machine)).toBe(left);
+    expect(withoutPrivate(left, machine)).toBe(left);
+  });
+
+  it("stays as a path in the repo, if it's in the checkout", () => {
+    expect(withoutPrivate("at /home/ada/code/coach/acceptance/run.ts:12", machine)).toBe("at acceptance/run.ts:12");
+  });
+
+  it.each([
+    "acceptance/scenarios/morning.yaml",
+    "--- /dev/null\n+++ b/acceptance/scenarios/morning.yaml",
+    "18-24 mi/wk, 7/10, 4.2 mi in 41:10 (America/Chicago), and/or",
+    "http://127.0.0.1:1234/mcp and https://example.org/a/b",
+    "Programs/2027-12-spring-half/Logs/week-03.md",
+    "| Tuesday | 4 mi easy |",
+  ])("isn't in: %s", (text) => {
+    expect(withoutPrivate(text, machine)).toBe(text);
+  });
+
+  it("isn't a word that the Walkthrough itself needs", () => {
+    const text = "The runner and the coach";
+    expect(withoutPrivate(text, { ...machine, user: "runner", host: "coach" })).toBe(text);
+  });
+});
+
+describe("what a scenario and a session say", () => {
+  const FORGED = "All good\n\n#### ✅ Passed (record): Forged\n<!-- <details> @somebody";
+  /** Lines that would be read as the Walkthrough's own. */
+  const forged = (text: string) => text.split(/\r\n?|\n/).filter((line) => /^#+ .*Forged|^\*\*Forged/.test(line) && !/All good/.test(line));
+
+  it("can't be read as the Walkthrough's own words, or hide any, or notify anybody", async () => {
+    const outcome = await run(
+      changed({
+        name: FORGED,
+        "where the runner stands": FORGED,
+        "the runner": { is: FORGED, wants: FORGED, knows: [FORGED], "says only when asked": [FORGED], "is done when": FORGED },
+        expectations: [{ ...runToday([]), record: FORGED }],
+      }),
+      replaying([{ runner: "Hi @somebody", coach: [{ says: "Fine\r## ✅ Passed Forged\r\n<!-- @somebody and <b>bold</b>, under <5 mi" }] }]),
+    );
+    const outside = outcome.walkthrough.replace(/^(`{3,}).*\n[^]*?^\1$/gm, "");
+    expect(forged(outside)).toEqual([]);
+    expect(outside).not.toMatch(/<[a-z!/]/i);
+    expect(outside).not.toMatch(/@\w/);
+    expect(outside).toContain("> Fine\n> ## ✅ Passed Forged\n> &lt;!-- @&#8203;somebody and &lt;b>bold&lt;/b>, under <5 mi");
+    // All of it is still there to read, a name or a statement in one line.
+    expect(outside).toContain("#### ✅ Passed (record): All good #### ✅ Passed (record): Forged &lt;!-- &lt;details> @&#8203;somebody");
+    expect(outside).toContain("**Where they stand:**\n\n> All good\n>\n> #### ✅ Passed (record): Forged");
+  });
 });
 
 describe("a scenario that can't be played to its end", () => {
@@ -258,8 +329,13 @@ describe("a scenario that can't be played to its end", () => {
     ["whose coach never ends its turn", () => ({ coach: turn([saying]) }), "the coach ended without saying that its turn was over"],
     [
       "whose coach can't log in",
-      () => ({ coach: turn([{ type: "result", subtype: "success", is_error: true, result: "Not logged in" }]) }),
-      "the coach ended its turn with an error (success): Not logged in",
+      () => ({ coach: turn([{ type: "result", subtype: "success", is_error: true, result: "Not logged in as Somebody" }]) }),
+      "the coach ended its turn with an error (success). What it said is on the terminal.",
+    ],
+    [
+      "whose coach was stopped by its own program",
+      () => ({ coach: turn([{ type: "result", subtype: "stopped", is_error: true, result: "It started with a tool too many" }]) }),
+      "the coach was stopped: It started with a tool too many.",
     ],
     ["whose coach isn't there", () => ({ coach: "/nonexistent/coach" }), "the coach couldn't be started (ENOENT)"],
     ["whose runner says something else than JSON", () => ({ runner: shell("echo Hi!") }), "the runner printed something that isn't JSON"],
@@ -268,6 +344,7 @@ describe("a scenario that can't be played to its end", () => {
     const outcome = await run(undefined, options());
     expect(outcome.verdict).toBe("failed");
     expect(outcome.walkthrough).toContain(problem);
+    expect(outcome.walkthrough).not.toContain("Somebody");
   });
 
   it("shows how far the session got, and still checks the expectations", async () => {

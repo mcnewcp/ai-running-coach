@@ -27,6 +27,7 @@ print({
   mcp_servers: servers.map((name) => ({ name, status: "connected" })),
   model: option("--model") ?? "claude-account-default",
   permissionMode: option("--permission-mode"),
+  claude_code_version: "2.1.358",
   slash_commands: [],
   skills: [],
   // Its own, which it always has.

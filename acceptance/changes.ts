@@ -18,8 +18,8 @@ const MAIN = ["refs/remotes/origin/main", "refs/heads/main"];
 /** The files a scenario is made of. */
 const FILES = [":(glob)acceptance/scenarios/*.yaml", ":(glob)acceptance/starting-points/*.yaml"];
 
-/** The same diff whatever git's configuration is. A renamed file is one removed and one added, so that all of it shows. */
-const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"];
+/** The same diff whatever git's configuration is, or a `.gitattributes` on the branch says of the files. A renamed file is one removed and one added, so that all of it shows. */
+const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--text", "--no-color", "--no-renames", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"];
 
 /** What the branch checked out in `checkout` changed in the scenario files, committed or not. */
 export function scenarioChanges(checkout: string): ScenarioChanges {
