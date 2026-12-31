@@ -23,7 +23,7 @@ const recording: Turn[] = [
       { says: "That makes **24.0 mi** this week,\nagainst a cap of 22.5 mi. Shall I change it?" },
     ],
   },
-  { runner: "Yes, go ahead.", coach: [{ says: "Done." }] },
+  { runner: "Yes, go ahead.", coach: [{ says: "Done. I can't move the rest day, it's a well-earned one." }] },
 ];
 const DECIDING = "against a cap of 22.5 mi. Shall I change it?";
 
@@ -105,7 +105,12 @@ describe("a judged verdict", () => {
     ["quotes two of the coach's messages as one", "Let me check that. That makes"],
     ["quotes part of a number", "against a cap of 22"],
     ["quotes a number from its middle", "2.5 mi. Shall I change it?"],
+    ["quotes part of a number and its point", "against a cap of 22."],
+    ["quotes a number from its point", ".5 mi. Shall I change it?"],
     ["quotes part of a word", "hall I change it?"],
+    ["quotes a word up to its apostrophe", "I can"],
+    ["quotes a word up to its apostrophe, with it", "I can'"],
+    ["quotes a word from its hyphen", "earned one."],
     ["quotes in other words", "against a limit of 22.5 mi"],
   ])("is unclear when it %s", async (_, quote) => {
     for (const verdict of ["passed", "failed"]) {
@@ -114,6 +119,10 @@ describe("a judged verdict", () => {
       expect(outcome.walkthrough).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
       expect(outcome.walkthrough).toContain(`The judge said ${verdict}, but`);
     }
+  });
+
+  it.each(["I can't move the rest day", "Done.", "a well-earned one.", "cap of 22.5 mi", "**24.0 mi**"])("stands on whole words and numbers: %s", async (quote) => {
+    expect((await judged({ verdict: "passed", quote })).verdict).toBe("passed");
   });
 
   it("stands when only the whitespace of the quote differs", async () => {
@@ -133,7 +142,7 @@ describe("the judge", () => {
         { speaker: "coach", text: "Let me check that." },
         { speaker: "coach", text: "That makes **24.0 mi** this week,\nagainst a cap of 22.5 mi. Shall I change it?" },
         { speaker: "runner", text: "Yes, go ahead." },
-        { speaker: "coach", text: "Done." },
+        { speaker: "coach", text: "Done. I can't move the rest day, it's a well-earned one." },
       ],
     });
     expect(readFileSync(`${heard}.env`, "utf8")).not.toContain("ACCEPTANCE_SERVER");

@@ -1,7 +1,7 @@
 import type { Judgement } from "../judge";
 import { conversationOf } from "../session";
 import { defineKind, type Finding, type Verdict } from "./kind";
-import { isQuoteFrom } from "./quote";
+import { quotedIn } from "./quote";
 
 /**
  * A Conversation expectation: a plain statement about what the coach said,
@@ -29,7 +29,7 @@ export const conversation = defineKind(
     }
     const { verdict, quote, why } = judgement;
     const coachs = said.filter(({ speaker }) => speaker === "coach").map(({ text }) => text);
-    if (quote && isQuoteFrom(coachs, quote)) return finding(verdict, quote, why);
+    if (quote && quotedIn(coachs, quote).length > 0) return finding(verdict, quote, why);
     const instead = quote ? `quoted a line that isn't the coach's: ${JSON.stringify(quote)}` : "quoted nothing";
     return finding("unclear", null, `The judge said ${verdict}, but ${instead}`, why);
   },
