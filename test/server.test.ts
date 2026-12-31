@@ -77,6 +77,17 @@ describe("the server", () => {
     expect(await callTool(again, "read_document", { path: "Races/synthetic.md" })).toMatchObject({ content: "# Synthetic\n" });
   });
 
+  it("goes by the machine's own clock", async () => {
+    const folder = temporaryFolder("server");
+    const settings = { COACH_DATABASE: join(folder, "record.sqlite"), COACH_DOCUMENTS: folder, COACH_PORT: "0" };
+    const client = await connect(await endpoint(start(settings)));
+    const utcDate = () => new Date().toISOString().slice(0, 10);
+    // Both sides of the call, in case it's midnight.
+    const before = utcDate();
+    const { date } = await callTool(client, "today", { timezone: "UTC" });
+    expect([before, utcDate()]).toContain(date);
+  });
+
   it("refuses to start without its settings, naming the ones to set", async () => {
     const { code, message } = await failure({});
     expect(code).not.toBe(0);

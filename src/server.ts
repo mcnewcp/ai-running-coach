@@ -3,6 +3,7 @@ import { createMcpHandler, localhostAllowedOrigins, validateOriginHeader } from 
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { type AddressInfo, isIP } from "node:net";
 import { type Address, endpointAt } from "./address";
+import type { Clock } from "./clock";
 import type { Stores } from "./core/stores";
 import { createServer } from "./mcp";
 
@@ -12,18 +13,19 @@ const GRACE_MILLISECONDS = 2000;
 /**
  * Serves the MCP tools over Streamable HTTP on `/mcp`, and nothing else.
  * There's no sign-in: whoever can reach `address` can use the Athlete Record,
- * so it must never be one the internet can reach (ADR 0005). `backupWarning`
- * says what the coach is to tell the runner about their backups, if anything.
+ * so it must never be one the internet can reach (ADR 0005). Every tool that
+ * depends on the time goes by `clock`. `backupState` is the folder where the
+ * nightly backup keeps its report, or null if there's no backup.
  */
 export async function serve(
   stores: Stores,
   address: Address,
-  backupWarning: () => string | null = () => null,
+  { clock, backupState = null }: { clock: Clock; backupState?: string | null },
 ): Promise<{ url: URL; close(): Promise<void> }> {
   // Only the error: requests and results hold Athlete Record data.
   const onerror = (error: Error) => console.error(`MCP request failed: ${error.message}`);
   // Stateless: each request gets its own McpServer, over the same stores.
-  const mcp = createMcpHandler(() => createServer(stores, backupWarning), { onerror });
+  const mcp = createMcpHandler(() => createServer(stores, clock, backupState), { onerror });
   const handle = toNodeHandler(mcp, { onerror });
 
   const http = createHttpServer((request, response) => {
