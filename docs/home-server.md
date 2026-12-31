@@ -250,9 +250,11 @@ On a new machine, install the server first ([Installing](#installing)), write th
 
 ## Importing the archive
 
-The final import (#16) makes the real database and the coach's vault folder hold what the private archive does ([README](../README.md#importing-the-archive)). It runs under the fence, while the service is stopped, so nothing else on this machine writes to them. The import also locks them, so the service can't start in the middle of it.
+**This is done.** The final import ran on 2026-12-26 (#16), and the private archive is frozen: its repo is read-only and has nothing recorded since. This section stays as the record of how it was done, and for a fresh install whose stores are empty.
 
-**It replaces everything recorded since the last import**, so don't run it again once you coach with the new system.
+**Never run it against the record in use.** It makes the database and the coach's vault folder hold what the archive does ([README](../README.md#importing-the-archive)), so it replaces everything recorded since, the runner's own edits included. If the record is lost or damaged, [restore it from the backup](#restoring-for-real), on a new machine too. The import can't bring back anything newer than the archive.
+
+It runs under the fence, while the service is stopped, so nothing else on this machine writes to the stores. The import also locks them, so the service can't start in the middle of it.
 
 1. **Get ready.** Deploy a version that has the import, and check that `coach status` finds nothing wrong. Have the archive's checkout, with its reviewed extraction folder, on this machine. Wait until the vault has finished syncing, and don't edit the coach's folder on any device until step 5 is done.
 2. **Stop the service**, and leave it stopped until step 5:
@@ -269,7 +271,7 @@ The final import (#16) makes the real database and the coach's vault folder hold
    echo $?
    ```
 
-   It has to print 0. Every line of the verification must say `ok`, and there must be no unresolved records, nothing missing and no links that couldn't be rewritten. Read the warnings, and the documents it would replace and remove. If something is wrong, fix the archive and do the dry run again. If it says a store isn't there yet, check the path you gave.
+   It has to print 0. Every line of the verification must say `ok`, and there must be no unresolved records, nothing missing and no links that couldn't be rewritten. Read the warnings, and the documents it would replace and remove. If something is wrong, fix it in the checkout and do the dry run again. If it says a store isn't there yet, check the path you gave.
 4. **Run it for real**: the same command without `--dry-run`. It lists the changes again and asks `Go ahead? [y/N]`. If it can't take your answer it changes nothing: once you've read the dry run, use `--yes`. It has to exit 0 too.
 5. **Run it once more.** It has to say `Nothing to change.` Then start the service, and check it:
 
