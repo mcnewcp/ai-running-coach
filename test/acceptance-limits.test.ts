@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectationSchema } from "../acceptance/expectations";
 import { LIMITS } from "../acceptance/limits";
-import { acceptanceRun, type RunOptions } from "../acceptance/run";
+import { acceptanceRun, type RunOptions, type ScenarioRun } from "../acceptance/run";
 import { readScenarios } from "../acceptance/scenario";
 import { walkthrough } from "../acceptance/walkthrough";
 import { replaying, shell, type Turn } from "./stand-ins";
@@ -130,6 +130,19 @@ describe("a limit", () => {
     expect(outcome).toMatchObject({ verdict: "failed", problem: "The scenario reached its time limit (15 minutes)." });
     expect(outcome.session.at(-1)).toEqual({ kind: "coach", text: "One moment." });
     for (const pid of readFileSync(pids, "utf8").trim().split(" ")) await vi.waitFor(() => expect(() => process.kill(Number(pid), 0)).toThrow("ESRCH"), 15_000);
+  });
+
+  it("on time is known as soon as it's reached, also if the run is broken off before the coach has stopped", async () => {
+    const stopping = join(temporaryFolder("stopping"), "stopping");
+    const coach = shell(`trap 'touch "${stopping}"' TERM\ntouch "${timeIsUpWith()}"\nwhile :; do sleep 0.1; done`);
+    let brokenOff: ScenarioRun | undefined;
+    const ended = run({
+      coach,
+      begun: (soFar) => void vi.waitFor(() => { expect(existsSync(stopping)).toBe(true); brokenOff = soFar("a signal"); }, 30_000),
+    });
+    await vi.waitFor(() => expect(brokenOff).toBeDefined(), 30_000);
+    expect(brokenOff!.problem).toBe("The scenario reached its time limit (15 minutes). After that, the Acceptance Run was cut off.");
+    await ended;
   });
 
   it("on time stops the runner too", async () => {

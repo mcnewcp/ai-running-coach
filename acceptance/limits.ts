@@ -47,6 +47,7 @@ export class Meter {
   #coach = 0;
   #others = 0;
   #atLeast = false;
+  #reached: LimitReached | undefined;
   /** The model each player last said it was on. */
   readonly #models: Usage["models"] = {};
 
@@ -115,6 +116,16 @@ export class Meter {
 
   /** Ends the scenario at `limit`. */
   end(limit: keyof Limits): never {
-    throw new LimitReached(limit, this.#limits);
+    throw (this.#reached = new LimitReached(limit, this.#limits));
+  }
+
+  /** Notes that the time is up while a program is still to be stopped. The scenario ends when it has. */
+  timeIsUp(): void {
+    this.#reached ??= new LimitReached("minutes", this.#limits);
+  }
+
+  /** The limit that was reached, if one was, also if the scenario hasn't ended yet. */
+  get reached(): LimitReached | undefined {
+    return this.#reached;
   }
 }

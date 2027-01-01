@@ -17,14 +17,15 @@ const GRACE_MILLISECONDS = 5000;
  * the terminal and not into the Walkthrough, which is public.
  *
  * After `milliseconds` it's asked to stop, and soon after that it's stopped
- * with everything it started.
+ * with everything it started. `timeIsUp` is called at once, and not only when
+ * it has stopped.
  *
  * It mustn't block (`spawnSync`), because the server it talks to runs in this
  * process.
  */
 export function runProgram(
   program: string,
-  { folder, input, env = {}, milliseconds }: { folder: string; input: string; env?: Record<string, string>; milliseconds?: number },
+  { folder, input, env = {}, milliseconds, timeIsUp }: { folder: string; input: string; env?: Record<string, string>; milliseconds?: number; timeIsUp?: () => void },
 ): Promise<Ran> {
   const { PATH, HOME } = process.env;
   return new Promise((resolve, reject) => {
@@ -38,6 +39,7 @@ export function runProgram(
     if (milliseconds !== undefined) {
       const ask = () => {
         cutOff = true;
+        timeIsUp?.();
         child.kill();
       };
       timers.push(setTimeout(ask, milliseconds), setTimeout(stopAll, milliseconds + GRACE_MILLISECONDS));

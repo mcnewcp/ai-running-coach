@@ -58,7 +58,7 @@ export async function coachTurn({ program, folder, server, session, turn, messag
     ACCEPTANCE_DOLLARS_LEFT: left.dollars.toFixed(4),
     ...(model && { ACCEPTANCE_MODEL: model }),
   };
-  const { code, output, cutOff } = await runProgram(program, { folder, input: message, env, milliseconds: left.milliseconds });
+  const { code, output, cutOff } = await runProgram(program, { folder, input: message, env, milliseconds: left.milliseconds, timeIsUp: () => meter.timeIsUp() });
   const before = events.length;
   const { end, model: said, broken } = record(cutOff ? wholeLines(output) : output, events);
   meter.addModel("coach", said);

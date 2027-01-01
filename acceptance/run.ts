@@ -82,8 +82,9 @@ async function runScenario(scenario: Scenario, { temporary, configured, judge, j
   begun?.((by) => {
     const [ended, what] = by === "a signal" ? ["cut off", "the Acceptance Run was cut off."] : ["the command failed", `the command failed: ${by.message}`];
     // What went wrong before that counts for more than that it was broken off.
-    const all = problem === null ? `${what[0]!.toUpperCase()}${what.slice(1)}` : `${problem} After that, ${what}`;
-    const lost = session.length > 0 && problem === null ? " If the coach was in the middle of a turn, what it did in that turn isn't here." : "";
+    const earlier = problem ?? meter.reached?.message;
+    const all = earlier === undefined ? `${what[0]!.toUpperCase()}${what.slice(1)}` : `${earlier} After that, ${what}`;
+    const lost = session.length > 0 && earlier === undefined ? " If the coach was in the middle of a turn, what it did in that turn isn't here." : "";
     return { ...outcome(), verdict: "failed", problem: `${all}${lost}`, ended, usage: meter.usageSoFar };
   });
 

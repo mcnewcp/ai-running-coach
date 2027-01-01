@@ -28,7 +28,7 @@ const outOfMoney = z.object({ outOf: z.literal("dollars") });
 export async function answerOf<T>({ player, program, folder, model }: AnsweringProgram, question: object, schema: z.ZodType<T>, wanted: string, meter: Meter): Promise<T> {
   const { left } = meter;
   const env = { ACCEPTANCE_DOLLARS_LEFT: left.dollars.toFixed(4), ...(model && { ACCEPTANCE_MODEL: model }) };
-  const { code, output, cutOff } = await runProgram(program, { folder, input: JSON.stringify(question), env, milliseconds: left.milliseconds });
+  const { code, output, cutOff } = await runProgram(program, { folder, input: JSON.stringify(question), env, milliseconds: left.milliseconds, timeIsUp: () => meter.timeIsUp() });
   const printed = parsed(output);
   meter.addDollars(cost.safeParse(printed).data?.dollars);
   meter.addModel(player, by.safeParse(printed).data?.model);
