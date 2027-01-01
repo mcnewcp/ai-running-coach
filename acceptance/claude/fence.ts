@@ -81,7 +81,7 @@ export function settingsFor(folder: string, server?: string): Settings {
 /**
  * What a session has that it shouldn't, or lacks, by its `init` line. Names
  * go to the terminal only: they're the developer's, and what's returned is
- * for the Walkthrough.
+ * for the Acceptance Report.
  */
 export function leaks(init: Record<string, unknown>, has: Has): string[] {
   const list = (key: string) => (Array.isArray(init[key]) ? (init[key] as unknown[]) : null);

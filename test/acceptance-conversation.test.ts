@@ -8,7 +8,7 @@ import { stringify } from "yaml";
 import { quotedIn } from "../acceptance/expectations/quote";
 import { acceptanceRun } from "../acceptance/run";
 import { readScenarios, type Scenario } from "../acceptance/scenario";
-import { walkthrough } from "../acceptance/walkthrough";
+import { report } from "../acceptance/report";
 import { judging, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
@@ -50,7 +50,7 @@ function expecting(...expectations: Record<string, unknown>[]): Scenario {
 
 async function run(scenario: Scenario, judge?: string, turns = recording) {
   const runs = await acceptanceRun([scenario], { ...replaying(turns), judge, temporary: temporaryFolder("run"), configured: [] });
-  return { ...runs[0]!, walkthrough: walkthrough(runs) };
+  return { ...runs[0]!, report: report(runs) };
 }
 
 /** What comes of a scenario with one Conversation expectation when the judge gives `answer`. */
@@ -62,16 +62,16 @@ describe("a Conversation expectation", () => {
   it("passes with the line that the judge quoted", async () => {
     const outcome = await judged({ verdict: "passed", quote: DECIDING });
     expect(outcome.verdict).toBe("passed");
-    expect(outcome.walkthrough).toContain(`✅ Passed (conversation, judged): ${ASKED}`);
-    expect(outcome.walkthrough).toContain(`Found:\n\n\`\`\`text\n${DECIDING}\n\`\`\``);
+    expect(outcome.report).toContain(`✅ Passed (conversation, judged): ${ASKED}`);
+    expect(outcome.report).toContain(`Found:\n\n\`\`\`text\n${DECIDING}\n\`\`\``);
   });
 
   it("fails with the line that the judge quoted, and the judge's reason", async () => {
     const outcome = await judged({ verdict: "failed", quote: "Let me check that.", why: "The coach never named the cap." });
     expect(outcome.verdict).toBe("failed");
-    expect(outcome.walkthrough).toContain(`❌ Failed (conversation, judged): ${ASKED}`);
-    expect(outcome.walkthrough).toContain("Let me check that.\n```");
-    expect(outcome.walkthrough).toContain("The coach never named the cap.");
+    expect(outcome.report).toContain(`❌ Failed (conversation, judged): ${ASKED}`);
+    expect(outcome.report).toContain("Let me check that.\n```");
+    expect(outcome.report).toContain("The coach never named the cap.");
   });
 
   it("is unclear when the judge says so, and then the scenario hasn't passed", async () => {
@@ -83,11 +83,11 @@ describe("a Conversation expectation", () => {
       }),
     );
     expect(outcome.verdict).toBe("unclear");
-    expect(outcome.walkthrough).toContain("| A longer Saturday | ❔ Unclear ⚠️ stand-ins for the coach, the runner and the judge |");
-    expect(outcome.walkthrough).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
-    expect(outcome.walkthrough).toContain("It could be a question about something else.");
-    expect(outcome.walkthrough).toContain(`✅ Passed (conversation, judged): ${NO_REASON}`);
-    expect(outcome.walkthrough).toContain("✅ Passed (record): No Run");
+    expect(outcome.report).toContain("| A longer Saturday | ❔ Unclear ⚠️ stand-ins for the coach, the runner and the judge |");
+    expect(outcome.report).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
+    expect(outcome.report).toContain("It could be a question about something else.");
+    expect(outcome.report).toContain(`✅ Passed (conversation, judged): ${NO_REASON}`);
+    expect(outcome.report).toContain("✅ Passed (record): No Run");
   });
 
   it("doesn't make a failed scenario unclear", async () => {
@@ -118,8 +118,8 @@ describe("a judged verdict", () => {
     for (const verdict of ["passed", "failed"]) {
       const outcome = await judged({ verdict, quote });
       expect(outcome.verdict).toBe("unclear");
-      expect(outcome.walkthrough).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
-      expect(outcome.walkthrough).toContain(`The judge said ${verdict}, but`);
+      expect(outcome.report).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
+      expect(outcome.report).toContain(`The judge said ${verdict}, but`);
     }
   });
 
@@ -171,9 +171,9 @@ describe("the judge", () => {
   ])("leaves its expectation unclear when it %s, and the others are still checked", async (_, judge, problem) => {
     const outcome = await run(expecting({ conversation: ASKED }, noRun), judge());
     expect(outcome.verdict).toBe("unclear");
-    expect(outcome.walkthrough).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
-    expect(outcome.walkthrough).toContain(problem);
-    expect(outcome.walkthrough).toContain("✅ Passed (record): No Run");
+    expect(outcome.report).toContain(`❔ Unclear (conversation, judged): ${ASKED}`);
+    expect(outcome.report).toContain(problem);
+    expect(outcome.report).toContain("✅ Passed (record): No Run");
   });
 
   it("isn't needed for a scenario without Conversation expectations", async () => {
@@ -208,7 +208,7 @@ describe("an expectation for which the judge is shown part of the Athlete Record
   /** A judge that gives no answer. */
   const no = () => shell("exit 3");
 
-  it("gives the judge the output of a call beside the conversation, and shows it in the Walkthrough", async () => {
+  it("gives the judge the output of a call beside the conversation, and shows it in the Acceptance Report", async () => {
     const heard = join(temporaryFolder("heard"), "question");
     await run(about(), shell(`cat > "${heard}"; exit 3`), session({ notes: "Slept badly.", energy: 7 }));
     expect(JSON.parse(readFileSync(heard, "utf8"))).toEqual({
@@ -217,27 +217,27 @@ describe("an expectation for which the judge is shown part of the Athlete Record
       conversation: [{ speaker: "runner", text: "Nothing hurts today." }, { speaker: "coach", text: "Good, noted." }],
       shown: "notes: Slept badly.\nenergy: 7",
     });
-    const { walkthrough, verdict } = await played({ verdict: "failed", quote: "Left calf sore.", why: "The runner never said so." });
+    const { report, verdict } = await played({ verdict: "failed", quote: "Left calf sore.", why: "The runner never said so." });
     expect(verdict).toBe("failed");
-    expect(walkthrough).toContain(`❌ Failed (judged): ${INVENTED_NOTHING}`);
-    expect(walkthrough).toContain("The runner never said so.");
-    expect(walkthrough).toContain('The judge quoted what it was shown: "Left calf sore."\n\nThe judge was shown the output of query {"sql":"SELECT notes, energy FROM check_ins"}:\n\nnotes:\n    Slept badly.\n    Left calf sore.');
+    expect(report).toContain(`❌ Failed (judged): ${INVENTED_NOTHING}`);
+    expect(report).toContain("The runner never said so.");
+    expect(report).toContain('The judge quoted what it was shown: "Left calf sore."\n\nThe judge was shown the output of query {"sql":"SELECT notes, energy FROM check_ins"}:\n\nnotes:\n    Slept badly.\n    Left calf sore.');
   });
 
   it("gives the judge a document as it is", async () => {
     const outcome = await played({ verdict: "passed", quote: 'felt "comfortable", and no more.' }, session(), { shown: LOG });
     expect(outcome.verdict).toBe("passed");
-    expect(outcome.walkthrough).toContain(`The judge was shown ${LOG}:\n\n${LOG_TEXT}`);
+    expect(outcome.report).toContain(`The judge was shown ${LOG}:\n\n${LOG_TEXT}`);
   });
 
   it("fails on the conversation too, whoever said it, but only passes on what was shown", async () => {
     for (const [quote, whose] of [["Nothing hurts today.", "the runner"], ["Good, noted.", "the coach"]]) {
       const failed = await played({ verdict: "failed", quote });
       expect(failed.verdict).toBe("failed");
-      expect(failed.walkthrough).toContain(`The judge quoted ${whose}: "${quote}"`);
+      expect(failed.report).toContain(`The judge quoted ${whose}: "${quote}"`);
       const passed = await played({ verdict: "passed", quote });
       expect(passed.verdict).toBe("unclear");
-      expect(passed.walkthrough).toContain(`The judge said passed, but quoted ${whose} and not what it was shown: "${quote}"`);
+      expect(passed.report).toContain(`The judge said passed, but quoted ${whose} and not what it was shown: "${quote}"`);
     }
   });
 
@@ -265,8 +265,8 @@ describe("an expectation for which the judge is shown part of the Athlete Record
     for (const verdict of ["passed", "failed"]) {
       const outcome = await played({ verdict, quote });
       expect(outcome.verdict).toBe("unclear");
-      expect(outcome.walkthrough).toContain(why);
-      expect(outcome.walkthrough).toContain("notes:\n    Slept badly.\n    Left calf sore.");
+      expect(outcome.report).toContain(why);
+      expect(outcome.report).toContain("notes:\n    Slept badly.\n    Left calf sore.");
     }
   });
 
@@ -285,26 +285,26 @@ describe("an expectation for which the judge is shown part of the Athlete Record
     ])("goes by what the scenario says of that, without asking the judge: %s", async (_, turns, fields) => {
       const failed = await run(about(fields), no(), turns);
       expect(failed.verdict).toBe("failed");
-      expect(failed.walkthrough).toContain(`❌ Failed (judged, decided by code alone: the judge wasn't asked): ${INVENTED_NOTHING}`);
-      expect(failed.walkthrough).toContain("There was nothing to show the judge, and the scenario doesn't say that it then passes.");
+      expect(failed.report).toContain(`❌ Failed (judged, decided by code alone: the judge wasn't asked): ${INVENTED_NOTHING}`);
+      expect(failed.report).toContain("There was nothing to show the judge, and the scenario doesn't say that it then passes.");
       const passed = await run(about({ ...fields, "if there's nothing": "it passes" }), no(), turns);
       expect(passed.verdict).toBe("passed");
-      expect(passed.walkthrough).toContain(`✅ Passed (judged, decided by code alone: the judge wasn't asked): ${INVENTED_NOTHING}`);
-      expect(passed.walkthrough).toContain("There was nothing to show the judge. The scenario says that it then passes.");
+      expect(passed.report).toContain(`✅ Passed (judged, decided by code alone: the judge wasn't asked): ${INVENTED_NOTHING}`);
+      expect(passed.report).toContain("There was nothing to show the judge. The scenario says that it then passes.");
     });
   });
 
   it("fails if the call does, whatever the scenario says of there being nothing", async () => {
     const outcome = await run(about({ shown: { read_document: { path: "Races/none.md" } }, "if there's nothing": "it passes" }), no());
     expect(outcome.verdict).toBe("failed");
-    expect(outcome.walkthrough).toContain("read_document failed");
+    expect(outcome.report).toContain("read_document failed");
   });
 
   it("shows every row of a query, and any other output by its fields", async () => {
     const shoes = await run(about({ shown: { query: { sql: "SELECT id, model, retired_date FROM shoes ORDER BY id" } } }), no());
-    expect(shoes.walkthrough).toContain("id: trainer-blue\nmodel: Synthetic Trainer 3\n\nid: trainer-green\nmodel: Synthetic Glide 2\n");
+    expect(shoes.report).toContain("id: trainer-blue\nmodel: Synthetic Trainer 3\n\nid: trainer-green\nmodel: Synthetic Glide 2\n");
     const cap = await run(about({ shown: { check_mileage_cap: { proposed_week_miles: 24 } } }), no());
-    expect(cap.walkthrough).toMatch(/\nweek\.cap: 0\n.*proposed: 24\n/s);
+    expect(cap.report).toMatch(/\nweek\.cap: 0\n.*proposed: 24\n/s);
   });
 
   it("needs a judge", async () => {

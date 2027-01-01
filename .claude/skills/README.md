@@ -9,10 +9,10 @@ Copied from [mattpocock/skills](https://github.com/mattpocock/skills) at commit 
 - `org-to-spec`, `org-to-tickets`, `org-implement-spec` and `org-spec-review` point at `docs/agents/` instead of `/setup-matt-pocock-skills`, which isn't copied.
 - The `agents/openai.yaml` files (Codex only) are left out.
 - Every skill that launches subagents (`org-implement-spec`, `org-spec-review`, `org-improve-codebase-architecture`, `org-grilling`, and `org-codebase-design` in `DESIGN-IT-TWICE.md`) starts them with `model: "opus"`, so they don't inherit the driving session's model.
-- `org-verify` plays a spec's Acceptance Scenarios and reports the verdicts and the Walkthrough. Claude Code's own `verify` is a different skill and doesn't play them. Three skills work with it:
+- `org-verify` plays a spec's Acceptance Scenarios and reports the verdicts, the Acceptance Report and the Walkthrough. Claude Code's own `verify` is a different skill and doesn't play them. Three skills work with it:
   - `org-to-spec` has an Acceptance Scenarios section in its template, and applies `ready-for-agent` only once the owner has approved the scenarios.
   - `org-to-tickets` has each ticket name the scenarios it makes pass, and holds back `ready-for-agent` from the tickets while the spec doesn't have it.
-  - `org-implement-spec` asks the owner before any code is written if the spec's scenarios are missing or not approved. Implementers write the files of the scenarios their ticket names, expecting no less than the spec, and never loosen one. It opens the pull request as a draft, runs `org-verify` after the reviews, posts the Walkthrough, and marks the pull request ready only if every scenario passed. After two failed attempts at the same scenario it stops and reports to the owner. A ticket stays open if a scenario it names didn't pass.
+  - `org-implement-spec` asks the owner before any code is written if the spec's scenarios are missing or not approved. Implementers write the files of the scenarios their ticket names, expecting no less than the spec, and never loosen one. It opens the pull request as a draft, runs `org-verify` after the reviews, posts the Acceptance Report on the pull request, and marks the pull request ready only if every scenario passed, with the Walkthrough posted on the spec's issue for the owner. After two failed attempts at the same scenario it stops and reports to the owner. A ticket stays open if a scenario it names didn't pass.
 
 ## Updating
 

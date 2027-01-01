@@ -13,7 +13,7 @@ export type Session = {
   env?: Record<string, string>;
 };
 
-/** A session that was stopped, never started or came to nothing. The message goes into the Walkthrough, which is public. */
+/** A session that was stopped, never started or came to nothing. The message goes into the Acceptance Report, which is public. */
 export class Stopped extends Error {
   /** What the session cost all the same, and the model it was on, if it said so. */
   readonly took: { dollars?: number; model?: string };

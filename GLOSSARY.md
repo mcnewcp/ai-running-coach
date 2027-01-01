@@ -93,5 +93,9 @@ One playing-out of one Acceptance Scenario: a coaching session between the coach
 _Avoid_: test run, run (on its own), simulation
 
 **Walkthrough**:
-The report of the Acceptance Runs made on a commit, written for the product owner to read in place of holding the sessions themselves: the scenarios that changed, then each Acceptance Run's verdict, conversation, and the evidence for each expectation.
-_Avoid_: test report, transcript, log (a Log is part of the Athlete Record)
+What the product owner reads of the Acceptance Runs made on a commit, in place of holding the sessions themselves: each Acceptance Scenario with what had to be true and what was found, examples of what changes for the runner, and anything worth a look that no scenario covers. It's short enough to read in a few minutes, and it goes on the spec's issue.
+_Avoid_: summary, digest, test report
+
+**Acceptance Report**:
+Everything about the Acceptance Runs made on a commit, for the agents that verify and fix the work: the scenarios that changed with their diffs, then each Acceptance Run's conversation, tool calls, changes to the Athlete Record, and the evidence for each expectation. It goes on the pull request.
+_Avoid_: Walkthrough (that's the owner's), transcript, log (a Log is part of the Athlete Record)

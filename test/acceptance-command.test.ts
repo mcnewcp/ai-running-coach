@@ -20,12 +20,14 @@ const recording = JSON.parse(readFileSync(join(REPO, `test/fixtures/sessions/${T
 let checkout: Repo;
 let folder: string;
 let temporary: string;
+let report: string;
 let walkthrough: string;
 
 beforeEach(() => {
   folder = temporaryFolder("acceptance");
   temporary = join(folder, "tmp");
   mkdirSync(temporary);
+  report = join(folder, "results/report.md");
   walkthrough = join(folder, "results/walkthrough.md");
   checkout = checkoutIn(join(folder, "checkout"));
 });
@@ -61,15 +63,16 @@ function start(args: string[], env: Record<string, string> = {}, cwd = checkout.
 /** What a run left in the folder `at`. tsx keeps its cache in the temporary folder. */
 const leftIn = (at: string) => readdirSync(at).filter((name) => !name.startsWith("tsx-"));
 
-const withStandIns = ({ coach, runner } = replaying(recording)) => ["--coach", coach, "--runner", runner, "--walkthrough", walkthrough];
+const withStandIns = ({ coach, runner } = replaying(recording)) => ["--coach", coach, "--runner", runner, "--report", report];
 
 describe("npm run acceptance", () => {
-  it("runs one scenario by name, and writes its Walkthrough", async () => {
+  it("runs one scenario by name, and writes its Acceptance Report and the Walkthrough beside it", async () => {
     const { code, output } = await start([TRACER, ...withStandIns()]).ended;
     expect(output).toContain("✅ Passed: A Run reported with its Shoe");
-    expect(output).toContain(walkthrough);
+    expect(output).toContain(`The Acceptance Report is in ${report}\nThe Walkthrough is in ${walkthrough}`);
+    expect(readFileSync(walkthrough, "utf8")).toMatch(/^# Walkthrough\n\n\*\*0 of 1 Acceptance Scenario passed\*\* on commit /);
     expect(code).toBe(0);
-    expect(readFileSync(walkthrough, "utf8")).toContain("| A Run reported with its Shoe | ✅ Passed ⚠️ stand-ins for the coach and the runner |");
+    expect(readFileSync(report, "utf8")).toContain("| A Run reported with its Shoe | ✅ Passed ⚠️ stand-ins for the coach and the runner |");
     expect(leftIn(temporary)).toEqual([]);
   });
 
@@ -77,7 +80,7 @@ describe("npm run acceptance", () => {
     const { code, output } = await start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell("exit 3") })]).ended;
     expect(output).toContain("❌ Failed: A Run reported with its Shoe");
     expect(code).toBe(1);
-    expect(readFileSync(walkthrough, "utf8")).toContain("❌ Failed");
+    expect(readFileSync(report, "utf8")).toContain("❌ Failed");
   });
 
   it("says which scenarios there are when it doesn't know the name", async () => {
@@ -89,7 +92,7 @@ describe("npm run acceptance", () => {
 
   it("says in its help what a judge is needed for", async () => {
     const { output } = await start(["--help"]).ended;
-    for (const what of ["conversation", "judged", "before the runner"]) expect(output.split("--judge <program>  ")[1]!.split("--walkthrough")[0]).toContain(what);
+    for (const what of ["conversation", "judged", "before the runner"]) expect(output.split("--judge <program>  ")[1]!.split("--report")[0]).toContain(what);
   });
 
   it("says how it's used when it isn't told who plays the coach", async () => {
@@ -102,7 +105,7 @@ describe("npm run acceptance", () => {
     const { code, output } = await start([TRACER, ...withStandIns(), "--max-turns", "2"]).ended;
     expect(output).toContain("❌ Failed");
     expect(code).toBe(1);
-    expect(readFileSync(walkthrough, "utf8")).toContain("The scenario reached its turn limit (2 turns).");
+    expect(readFileSync(report, "utf8")).toContain("The scenario reached its turn limit (2 turns).");
   });
 
   it("refuses a limit that isn't one", async () => {
@@ -138,21 +141,21 @@ describe("npm run acceptance", () => {
     expect(leftIn(temporary)).toEqual([]);
   });
 
-  it("does so too when it can't write the Walkthrough, and says that it can't", async () => {
+  it("does so too when it can't write the Acceptance Report, and says that it can't", async () => {
     const { child, ended, coachRuns } = await underway();
-    mkdirSync(walkthrough, { recursive: true });
+    mkdirSync(report, { recursive: true });
     child.kill("SIGTERM");
     const { code, output } = await ended;
-    expect(output).toContain("The Walkthrough couldn't be written");
+    expect(output).toContain("The Acceptance Report and the Walkthrough couldn't be written");
     expect(code).toBe(143);
     await vi.waitFor(() => expect(coachRuns()).toBe(false));
     expect(leftIn(temporary)).toEqual([]);
   });
 
-  it("plays nothing if the Walkthrough can't be written where it's to go", async () => {
-    mkdirSync(walkthrough, { recursive: true });
+  it("plays nothing if the Acceptance Report can't be written where it's to go", async () => {
+    mkdirSync(report, { recursive: true });
     const { code, output } = await start([TRACER, ...withStandIns({ ...replaying(recording), coach: shell(`touch "${join(folder, "played")}"`) })]).ended;
-    expect(output).toContain(`The Walkthrough can't be written to ${walkthrough}`);
+    expect(output).toContain(`The Acceptance Report can't be written to ${report}`);
     expect(code).toBe(1);
     expect(existsSync(join(folder, "played"))).toBe(false);
     expect(existsSync(join(checkout.folder, ".git/acceptance-runs"))).toBe(false);
@@ -162,15 +165,15 @@ describe("npm run acceptance", () => {
 describe("the runs on the branch's commit", () => {
   const passing = () => withStandIns();
   const failing = () => withStandIns({ ...replaying(recording), coach: shell("exit 3") });
-  const written = () => readFileSync(walkthrough, "utf8");
-  /** The Walkthrough's rows, without what the runs took, and without the mark that they all have here. */
+  const written = () => readFileSync(report, "utf8");
+  /** The Acceptance Report's rows, without what the runs took, and without the mark that they all have here. */
   const rows = () =>
     [...written().matchAll(/^\| (A Run .*?) \| (.*?) \|/gm)].map(([, title, verdict]) => {
       expect(verdict).toContain("stand-ins for the coach and the runner");
       return `${title}: ${verdict!.replace(/( ⚠️|,) stand-ins for the coach and the runner/, "")}`;
     });
 
-  it("are all in the Walkthrough, a rerun beside the earlier one", async () => {
+  it("are all in the Acceptance Report, a rerun beside the earlier one", async () => {
     await start([TRACER, ...failing()]).ended;
     const { code } = await start([TRACER, ...passing()]).ended;
     expect(code).toBe(0);
@@ -185,6 +188,12 @@ describe("the runs on the branch's commit", () => {
     // The failing coach called nothing. The other's calls, and what they changed, are kept with its run.
     expect(first).toContain("### The tools the coach called\n\nIt called none.");
     expect(second).toMatch(/### The tools the coach called\n[^]*log_run[^]*### What changed in the Athlete Record\n[^]*\+ runs: /);
+    // Neither counts, as both had stand-ins, so the Walkthrough has the last one and names them both.
+    const short = readFileSync(walkthrough, "utf8");
+    expect(short).toContain("### ➖ A Run reported with its Shoe (not verified)");
+    expect(short).toContain("⚠️ Not counted: Acceptance Run 1 of 2, which failed (stand-ins for the coach and the runner).\n⚠️ Not counted: Acceptance Run 2 of 2, which passed (");
+    expect(short).toContain("**Acceptance Run 2 of 2:**\n\n- ✅ ");
+    expect(short).not.toContain("log_run");
   });
 
   it("don't have those of an earlier commit", async () => {
@@ -343,7 +352,7 @@ describe("the runs on the branch's commit", () => {
     expect(output).toContain("Give --judge, the program that decides what code can't. These scenarios need it: ");
     expect(output).toContain(", zz-judged.");
     expect(code).toBe(1);
-    expect(existsSync(walkthrough)).toBe(false);
+    expect(existsSync(report)).toBe(false);
     expect(existsSync(join(checkout.folder, ".git/acceptance-runs"))).toBe(false);
   });
 
@@ -357,12 +366,12 @@ describe("the runs on the branch's commit", () => {
     expect(rows()).toHaveLength(2);
   });
 
-  it("leave nothing in the checkout, and nothing about the machine in the Walkthrough", async () => {
+  it("leave nothing in the checkout, and nothing about the machine in the Acceptance Report", async () => {
     checkout.write(`acceptance/scenarios/${TRACER}.yaml`, readFileSync(join(REPO, `acceptance/scenarios/${TRACER}.yaml`), "utf8").replace("4 easy miles", "4 miles"));
     checkout.commit();
     await start([TRACER, ...failing()]).ended;
     expect(checkout.git("status", "--porcelain")).toBe("");
-    expect(written()).toMatch(/^# Walkthrough\n\n## Scenarios changed on this branch\n[^]*-.*4 easy miles\.\n[^]*## Every Acceptance Run\n/);
+    expect(written()).toMatch(/^# Acceptance Report\n\n## Scenarios changed on this branch\n[^]*-.*4 easy miles\.\n[^]*## Every Acceptance Run\n/);
     expect(written()).not.toContain(folder);
     expect(written()).not.toContain(hostname());
   });
@@ -385,7 +394,7 @@ describe("the configured stores", () => {
     expect(output).toContain("refuses to run");
     expect(code).toBe(1);
     expect(leftIn(at)).toEqual([]);
-    expect(existsSync(walkthrough)).toBe(false);
+    expect(existsSync(report)).toBe(false);
   };
 
   it("are refused when the environment names them", async () => {

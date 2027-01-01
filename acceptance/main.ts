@@ -1,10 +1,10 @@
 // The acceptance command: plays Acceptance Scenarios and writes the
-// Walkthrough (README, "Acceptance Runs").
+// Acceptance Report and the Walkthrough (README, "Acceptance Runs").
 //
 //   npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [<option>…]
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { scenarioChanges } from "./changes";
 import { configuredStores, refuseConfigured } from "./configured";
@@ -12,12 +12,15 @@ import { keptRuns } from "./kept";
 import { LIMITS } from "./limits";
 import { acceptanceRun, type BrokenOffBy, requireJudge, type ScenarioRun } from "./run";
 import { readScenarios } from "./scenario";
+import { report } from "./report";
+import { summary } from "./report/summary";
 import { walkthrough } from "./walkthrough";
-import { summary } from "./walkthrough/summary";
 
 const CHECKOUT = resolve(import.meta.dirname, "..");
-/** Gitignored: a Walkthrough isn't part of the repo. */
-const WALKTHROUGH = join(CHECKOUT, ".scratch/acceptance/walkthrough.md");
+/** Gitignored: an Acceptance Report isn't part of the repo. */
+const REPORT = join(CHECKOUT, ".scratch/acceptance/report.md");
+/** The Walkthrough's name. It's written beside the Acceptance Report. */
+const WALKTHROUGH = "walkthrough.md";
 
 const USAGE = `Usage: npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [<option>…]
 
@@ -26,7 +29,8 @@ const USAGE = `Usage: npm run acceptance -- [<scenario>…] --coach <program> --
   --runner <program>     the program that plays the runner
   --judge <program>      the program that decides what code can't. Needed if a scenario has a "conversation" or "judged"
                          expectation, or one with "before the runner"
-  --walkthrough <file>   where to write the Walkthrough, if not to .scratch/acceptance/walkthrough.md
+  --report <file>        where to write the Acceptance Report, if not to .scratch/acceptance/report.md.
+                         The Walkthrough is written beside it, as ${WALKTHROUGH}
   --coach-model <model>  the model for the coach. If not given, the coach program's own choice
   --runner-model <model> the same for the runner
   --judge-model <model>  the same for the judge
@@ -59,6 +63,7 @@ if (options === "help") {
 } else {
   try {
     const { scenarios: ids, file, ...players } = options;
+    const short = join(dirname(file), WALKTHROUGH);
     const configured = configuredStores(process.env, CHECKOUT);
     // All that refuses a run comes before anything is kept.
     refuseConfigured(tmpdir(), configured);
@@ -66,18 +71,19 @@ if (options === "help") {
     const kept = keptRuns(CHECKOUT);
     const scenarios = readScenarios(ids);
     requireJudge(scenarios, players.judge);
-    requireWritable(file);
+    requireWritable("Acceptance Report", file);
+    requireWritable("Walkthrough", short);
     const branch = { commit: kept.commit, changes: scenarioChanges(CHECKOUT) };
     let keep = (_: ScenarioRun) => {};
     const begun = (soFar: (by: BrokenOffBy) => ScenarioRun) => {
       const finish = kept.begin(soFar("a signal"));
-      // Also when the run is broken off, so that the Walkthrough is never an earlier one that doesn't show it.
+      // Also when the run is broken off, so that the Acceptance Report is never an earlier one that doesn't show it.
       const breakOff = () => {
         try {
           keep(soFar(brokenOffBy ?? new Error("it ended before the scenario did, and nothing says why")));
         } catch (error) {
           // Whatever else is to be done on exit, stopping the coach for one, comes after this.
-          console.error(`The Walkthrough couldn't be written: ${(error as Error).message}`);
+          console.error(`The Acceptance Report and the Walkthrough couldn't be written: ${(error as Error).message}`);
         }
       };
       process.once("exit", breakOff);
@@ -85,7 +91,8 @@ if (options === "help") {
         process.off("exit", breakOff);
         finish(run);
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, walkthrough(kept.all(), branch));
+        writeFileSync(file, report(kept.all(), branch));
+        writeFileSync(short, walkthrough(kept.all(), branch));
       };
     };
 
@@ -95,7 +102,7 @@ if (options === "help") {
       runs.push(run!);
       keep(run!);
     }
-    console.log(`${summary(runs)}\n\nThe Walkthrough is in ${file}`);
+    console.log(`${summary(runs)}\n\nThe Acceptance Report is in ${file}\nThe Walkthrough is in ${short}`);
     process.exitCode = runs.every(({ verdict }) => verdict === "passed") ? 0 : 1;
   } catch (error) {
     brokenOffBy ??= error as Error;
@@ -104,15 +111,15 @@ if (options === "help") {
   }
 }
 
-/** Fails if the Walkthrough can't be written to `file`, before anything is paid for. */
-function requireWritable(file: string): void {
+/** Fails if `what` can't be written to `file`, before anything is paid for. */
+function requireWritable(what: string, file: string): void {
   try {
     mkdirSync(dirname(file), { recursive: true });
     const there = existsSync(file);
     closeSync(openSync(file, "a"));
     if (!there) rmSync(file);
   } catch (error) {
-    throw new Error(`The Walkthrough can't be written to ${file}: ${(error as Error).message}`);
+    throw new Error(`The ${what} can't be written to ${file}: ${(error as Error).message}`);
   }
 }
 
@@ -125,7 +132,7 @@ function readOptions() {
         coach: { type: "string" },
         runner: { type: "string" },
         judge: { type: "string" },
-        walkthrough: { type: "string" },
+        report: { type: "string" },
         "coach-model": { type: "string" },
         "runner-model": { type: "string" },
         "judge-model": { type: "string" },
@@ -138,6 +145,7 @@ function readOptions() {
     if (values.help) return "help";
     const { coach, runner, judge } = values;
     if (!coach || !runner) throw new Error("Give both --coach and --runner.");
+    if (values.report && basename(values.report) === WALKTHROUGH) throw new Error(`--report can't be named ${WALKTHROUGH}, which is the Walkthrough beside it.`);
     const limit = (name: "max-turns" | "max-minutes" | "max-dollars") => {
       const value = Number(values[name]);
       if (!(value > 0)) throw new Error(`--${name} has to be a number above 0, not "${values[name]}".`);
@@ -153,7 +161,7 @@ function readOptions() {
       runnerModel: values["runner-model"],
       judgeModel: values["judge-model"],
       limits: { turns: limit("max-turns"), minutes: limit("max-minutes"), dollars: limit("max-dollars") },
-      file: resolve(values.walkthrough ?? WALKTHROUGH),
+      file: resolve(values.report ?? REPORT),
     };
   } catch (error) {
     console.error(`${(error as Error).message}\n\n${USAGE}`);

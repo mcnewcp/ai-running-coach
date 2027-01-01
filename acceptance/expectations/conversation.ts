@@ -6,8 +6,8 @@ export const conversation = defineKind(
   "conversation",
   {},
   async (_, evidence, statement) => {
-    const { verdict, quote, why } = await askJudge(evidence, statement, "coach");
-    return { verdict, expected: statement, found: quote ?? "Nothing the coach said was quoted.", reason: why };
+    const { verdict, quote, from, why } = await askJudge(evidence, statement, "coach");
+    return { verdict, expected: statement, found: quote ?? "Nothing the coach said was quoted.", reason: why, ...(quote !== null && { quote: { text: quote, from } }) };
   },
   { names: () => ({}), judged: () => true },
 );

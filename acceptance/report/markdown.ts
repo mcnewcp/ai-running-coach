@@ -24,7 +24,7 @@ const inert = (text: string): string =>
 /** `text` in one line, for a title, a statement or an entry in a list. */
 export const oneLine = (text: string): string => inert(withoutPrivate(text).replace(/\s+/g, " ").trim());
 
-/** `text` as a quotation, so that none of it reads as the Walkthrough's own. */
+/** `text` as a quotation, so that none of it reads as the Acceptance Report's own. */
 export const quoted = (text: string): string => inert(text).split(LINE_END).map((line) => `> ${line}`.trimEnd()).join("\n");
 
 /** `text` after its name: beside it, or as a quotation under it if it has several lines. */
