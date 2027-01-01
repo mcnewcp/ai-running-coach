@@ -25,6 +25,8 @@ export type Finding = {
   found: string;
   /** Why it failed or is unclear, in a line or a few. If a judge decided, also why it passed. */
   reason?: string;
+  /** The line that a judge's verdict stands on, and whose it is: "the coach", "the runner" or "what it was shown". */
+  quote?: { text: string; from: string };
   /** Whether code decided it alone after all, though the expectation is one that can need the judge. */
   judgeNotAsked?: boolean;
 };

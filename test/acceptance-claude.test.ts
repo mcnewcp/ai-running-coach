@@ -10,7 +10,7 @@ import { acceptanceRun } from "../acceptance/run";
 import { type Brief, readScenarios } from "../acceptance/scenario";
 import { conversationOf, type Spoken } from "../acceptance/session";
 import { MODEL } from "../acceptance/claude/no-tools";
-import { walkthrough } from "../acceptance/walkthrough";
+import { report } from "../acceptance/report";
 import { type Answer, type Call, claudeStandIn, option } from "./claude";
 import { temporaryFolder } from "./temporary-folder";
 
@@ -136,7 +136,7 @@ describe("the real coach", () => {
     const { turn } = coach([{ says: "Hello!", init }]);
     const { code, lines } = await turn();
     expect(code).toBe(1);
-    // Nothing the session did, and no names: those are the developer's, and the Walkthrough is public.
+    // Nothing the session did, and no names: those are the developer's, and the Acceptance Report is public.
     expect(lines).toEqual([{ type: "result", subtype: "stopped", is_error: true, result: expect.stringContaining(reason) }]);
     expect(JSON.stringify(lines)).not.toContain("their-");
   });
@@ -341,8 +341,8 @@ it("a scenario can be played by the real programs, each named by its path", asyn
   const [run] = await acceptanceRun(readScenarios(["run-with-its-shoe"]), { ...players, temporary: temporaryFolder("run"), configured: [] });
   expect(run).toMatchObject({ problem: null, usage: { turns: 3, cost: expect.closeTo(0.22), models: { coach: "claude-a", runner: "claude-b" } } });
   // They're the real ones, so the only thing out of the ordinary is that models were named.
-  expect(walkthrough([run!])).toContain("| ❌ Failed ⚠️ models named for the coach and the runner |");
-  expect(walkthrough([run!])).toContain("- **The coach** was `acceptance/claude/coach`, on claude-a.\n- **The runner** was `acceptance/claude/runner`, on claude-b.\n");
+  expect(report([run!])).toContain("| ❌ Failed ⚠️ models named for the coach and the runner |");
+  expect(report([run!])).toContain("- **The coach** was `acceptance/claude/coach`, on claude-a.\n- **The runner** was `acceptance/claude/runner`, on claude-b.\n");
   expect(conversationOf(run!.session)).toEqual([{ speaker: "runner", text: "Hi, I ran 4.2 miles." }, { speaker: "coach", text: "It's recorded." }]);
   expect(claude.calls().map((call) => option(call, "--model"))).toEqual(["claude-b", "claude-a", "claude-b"]);
 });

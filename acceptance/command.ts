@@ -14,7 +14,7 @@ const GRACE_MILLISECONDS = 5000;
  * Runs `program` in `folder` with `input` on stdin, and returns what it
  * printed. It gets none of this process's environment but PATH and HOME, plus
  * `env`: the rest may name the real stores. What it prints on stderr goes to
- * the terminal and not into the Walkthrough, which is public.
+ * the terminal and not into the Acceptance Report, which is public.
  *
  * After `milliseconds` it's asked to stop, and soon after that it's stopped
  * with everything it started. `timeIsUp` is called at once, and not only when

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { argsText, callLine, callsByMessage, serverCalls, type ServerCall } from "../calls";
 import { type ToolCall, toolCallSchema } from "../tool-call";
-import { jsonWithoutPrivate } from "../walkthrough/private";
+import { jsonWithoutPrivate } from "../report/private";
 import { askJudge } from "./ask-judge";
 import { differences } from "./contains";
 import { defineKind, type Evidence, type Finding } from "./kind";
@@ -163,7 +163,8 @@ async function besideTheRunner(
   evidence: Evidence,
 ): Promise<Omit<Finding, "expected">> {
   const listed = calls.length === 0 ? "The coach called no tools." : callsByMessage(evidence.session);
-  const finding = (verdict: Finding["verdict"], ...reasons: (string | undefined)[]) => ({ verdict, found: listed, reason: reasons.filter(Boolean).join("\n") || undefined });
+  let quoted: Finding["quote"];
+  const finding = (verdict: Finding["verdict"], ...reasons: (string | undefined)[]) => ({ verdict, found: listed, reason: reasons.filter(Boolean).join("\n") || undefined, ...(quoted && { quote: quoted }) });
 
   const wanted = called && theCall(calls, called, result);
   const first = wanted ? wanted.first : firstOf(calls, ...unwanted);
@@ -172,8 +173,9 @@ async function besideTheRunner(
   // Nothing comes before their first message, so whatever they did, it was later than this.
   if (!called && first.turn === 1) return { ...finding("failed", at), judgeNotAsked: true };
 
-  const { verdict, quote, messages, why } = await askJudge(evidence, `The runner ${did}`, "runner");
+  const { verdict, quote, messages, from, why } = await askJudge(evidence, `The runner ${did}`, "runner");
   if (quote === null) return finding("unclear", why);
+  quoted = { text: quote, from };
   const which = `message${messages.length > 1 ? "s" : ""} ${messages.join(" and ")}`;
   const found = `${verdict === "passed" ? `The runner's ${which}` : "The closest the runner came"}: ${jsonWithoutPrivate(quote)}\n\n${listed}`;
   if (verdict === "unclear") return { ...finding("unclear", `The judge said unclear about "The runner ${did}"`, why), found };

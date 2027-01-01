@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { git } from "./git";
 import type { ScenarioRun } from "./run";
 import { marks } from "./setup";
-import { section } from "./walkthrough";
+import { section } from "./report";
+import { criteria } from "./walkthrough";
 
-/** What's kept of an Acceptance Run: what the Walkthrough says of it. */
+/** What's kept of an Acceptance Run: what the Acceptance Report says of it. */
 export type KeptRun = Pick<ScenarioRun, "verdict"> & {
   scenario: { id: string; name: string };
   /** Null if it was killed, or is still going. */
@@ -17,8 +18,10 @@ export type KeptRun = Pick<ScenarioRun, "verdict"> & {
   uncommitted: boolean;
   /** What else marks it in the table (setup.ts). */
   oddities: string[];
-  /** Its section of the Walkthrough, written when it was played: later code may not read an earlier one. */
+  /** Its section of the Acceptance Report, written when it was played: later code may not read an earlier one. */
   section: string;
+  /** Its part of the Walkthrough, written then too. */
+  criteria: string;
 };
 
 export type KeptRuns = {
@@ -51,7 +54,7 @@ export function keptRuns(checkout: string): KeptRuns {
       const committed = committedAtFirst && asCommitted();
       const keep = (run: ScenarioRun, usage: KeptRun["usage"], uncommitted: boolean) => {
         const { id, name } = run.scenario;
-        const kept: KeptRun = { scenario: { id, name }, verdict: run.verdict, usage, uncommitted, oddities: marks(run), section: section(run) };
+        const kept: KeptRun = { scenario: { id, name }, verdict: run.verdict, usage, uncommitted, oddities: marks(run), section: section(run), criteria: criteria(run) };
         // In one go, for whoever reads the folder meanwhile.
         writeFileSync(`${file}.part`, JSON.stringify(kept, null, 2));
         renameSync(`${file}.part`, file);
@@ -67,7 +70,15 @@ export function keptRuns(checkout: string): KeptRuns {
   };
 }
 
-/** A kept file as it would be written now. An earlier version of this didn't note how each was played, which mustn't pass for nothing out of the ordinary. */
-const asKept = (file: Omit<KeptRun, "oddities"> & Partial<Pick<KeptRun, "oddities">>): KeptRun => ({ ...file, oddities: file.oddities ?? ["no word on how it was played"] });
+/**
+ * A kept file as it would be written now. An earlier version of this didn't
+ * note how each was played, which mustn't pass for nothing out of the
+ * ordinary, and one after that kept nothing for the Walkthrough.
+ */
+const asKept = (file: Omit<KeptRun, "oddities" | "criteria"> & Partial<Pick<KeptRun, "oddities" | "criteria">>): KeptRun => ({
+  ...file,
+  oddities: file.oddities ?? ["no word on how it was played"],
+  criteria: file.criteria ?? "It was played before the Walkthrough was kept. What was found is in the Acceptance Report.",
+});
 
 const commitOf = (checkout: string): string | null => git(checkout, ["rev-parse", "--verify", "--quiet", "HEAD"])?.trim() ?? null;

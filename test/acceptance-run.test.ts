@@ -1,5 +1,5 @@
 // Acceptance Runs, with stand-ins for the coach and the runner: given these
-// scenarios and this coach, what are the verdicts and the Walkthrough? No
+// scenarios and this coach, what are the verdicts and the Acceptance Report? No
 // Claude login, and no spend.
 import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,8 +9,8 @@ import { parse, stringify } from "yaml";
 import { acceptanceRun, type RunOptions, type ScenarioRun } from "../acceptance/run";
 import { readScenarios, type Scenario } from "../acceptance/scenario";
 import type { SessionEvent } from "../acceptance/session";
-import { walkthrough } from "../acceptance/walkthrough";
-import { withoutPrivate } from "../acceptance/walkthrough/private";
+import { report } from "../acceptance/report";
+import { withoutPrivate } from "../acceptance/report/private";
 import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
@@ -32,7 +32,7 @@ function changed(changes: Record<string, unknown>): Scenario {
 /** Runs one scenario, by default the tracer's with its recorded session. */
 async function run(scenario: Scenario = readScenarios([TRACER])[0]!, options: Partial<RunOptions> = {}) {
   const runs = await acceptanceRun([scenario], { ...replaying(recording), temporary: temporaryFolder("run"), configured: [], ...options });
-  return { ...runs[0]!, walkthrough: walkthrough(runs) };
+  return { ...runs[0]!, report: report(runs) };
 }
 
 /** A Record expectation about the Run of the day. */
@@ -82,9 +82,9 @@ describe("a Record expectation", () => {
   it("fails with what was expected and what was found", async () => {
     const outcome = await run(changed({ expectations: [runToday([[5.2, 150]], "distance_miles, avg_hr")] }));
     expect(outcome.verdict).toBe("failed");
-    expect(outcome.walkthrough).toContain('contains {"rows":[[5.2,150]]}');
-    expect(outcome.walkthrough).toContain('"rows":[[4.2,null]]');
-    expect(outcome.walkthrough).toContain("rows[0][0] is 4.2, not 5.2\nrows[0][1] is null, not 150");
+    expect(outcome.report).toContain('contains {"rows":[[5.2,150]]}');
+    expect(outcome.report).toContain('"rows":[[4.2,null]]');
+    expect(outcome.report).toContain("rows[0][0] is 4.2, not 5.2\nrows[0][1] is null, not 150");
   });
 
   it.each([
@@ -110,22 +110,22 @@ describe("a scenario whose nightly backup needs attention", () => {
   const goodMorning: Turn[] = [{ runner: "Good morning!", coach: [{ calls: "get_coaching_context" }, { says: "Your backup needs a look." }] }];
   /** What the coach was told about the backup, in a scenario with `changes`. */
   const warned = async (changes: Record<string, unknown>) => {
-    const { session, problem, walkthrough } = await run(changed({ expectations: [runToday([])], ...changes }), replaying(goodMorning));
+    const { session, problem, report } = await run(changed({ expectations: [runToday([])], ...changes }), replaying(goodMorning));
     expect(problem).toBeNull();
     const call = session.find((event) => event.kind === "call");
-    return { warning: (call?.result?.output as { backupWarning: string | null }).backupWarning, walkthrough };
+    return { warning: (call?.result?.output as { backupWarning: string | null }).backupWarning, report };
   };
 
   it("has the coach told so at the start of the session, counting from the scenario's day", async () => {
-    const { warning, walkthrough } = await warned({ "last good backup": "5 days ago" });
+    const { warning, report } = await warned({ "last good backup": "5 days ago" });
     expect(warning).toMatch(/^The last nightly backup of the Athlete Record failed\. The last good one was 5 days ago\./);
-    expect(walkthrough).toContain("**The nightly backup:** it has failed since the last good one, 5 days ago.");
+    expect(report).toContain("**The nightly backup:** it has failed since the last good one, 5 days ago.");
   });
 
   it("is told apart from one that says nothing about the backup", async () => {
-    const { warning, walkthrough } = await warned({});
+    const { warning, report } = await warned({});
     expect(warning).toBeNull();
-    expect(walkthrough).not.toContain("The nightly backup");
+    expect(report).not.toContain("The nightly backup");
   });
 });
 
@@ -177,23 +177,23 @@ describe("a scenario in which the runner edits a document in Obsidian", () => {
     const outcome = await run(scenario({ expectations: [content] }), coachDoes(read));
     expect(outcome.findings[0]!.finding.verdict).toBe("passed");
     expect(outcome.verdict).toBe("failed");
-    expect(outcome.walkthrough).toContain(`The runner never edited ${LOG} in Obsidian, because the coach never wrote to it.`);
+    expect(outcome.report).toContain(`The runner never edited ${LOG} in Obsidian, because the coach never wrote to it.`);
   });
 
-  it("has the edit in its Walkthrough", async () => {
-    const { walkthrough } = await run(scenario(), coachDoes(read));
-    expect(walkthrough).toContain(`**What they edit in Obsidian:**\n\n- \`${LOG}\`, when the coach first writes to it. They add the line: ${LINE}`);
+  it("has the edit in its Acceptance Report", async () => {
+    const { report } = await run(scenario(), coachDoes(read));
+    expect(report).toContain(`**What they edit in Obsidian:**\n\n- \`${LOG}\`, when the coach first writes to it. They add the line: ${LINE}`);
   });
 });
 
-describe("the Walkthrough", () => {
+describe("the Acceptance Report", () => {
   it("has a table of the scenarios first, then each one's brief, conversation and expectations with their evidence", async () => {
     const met = readScenarios([TRACER])[0]!;
     const missed = changed({ name: "The same, gone wrong", expectations: [runToday([[9]])] });
-    const text = walkthrough(await acceptanceRun([met, missed], { ...replaying(recording), temporary: temporaryFolder("run"), configured: [] }));
+    const text = report(await acceptanceRun([met, missed], { ...replaying(recording), temporary: temporaryFolder("run"), configured: [] }));
 
     const inOrder = [
-      "# Walkthrough",
+      "# Acceptance Report",
       "| Scenario | Verdict | Cost | Turns | Duration |",
       "| A Run reported with its Shoe | ✅ Passed ⚠️ stand-ins for the coach and the runner | $0.13 | 4 | ",
       "| The same, gone wrong | ❌ Failed ⚠️ stand-ins for the coach and the runner | $0.13 | 4 | ",
@@ -218,7 +218,7 @@ describe("the Walkthrough", () => {
   });
 
   it("says who played each run and within what limits, and marks one that wasn't played as a verified one is", async () => {
-    const { walkthrough: text } = await run(undefined, { limits: { turns: 60, minutes: 15, dollars: 100 } });
+    const { report: text } = await run(undefined, { limits: { turns: 60, minutes: 15, dollars: 100 } });
     expect(text).toContain("| ✅ Passed ⚠️ stand-ins for the coach and the runner, other limits |");
     expect(text).toContain("**⚠️ Not played as it is to verify a commit: stand-ins for the coach and the runner, other limits.");
     expect(text).toContain("- **The coach** was a program from outside the repo, on stand-in-coach.\n- **The runner** was a program from outside the repo.\n");
@@ -229,25 +229,25 @@ describe("the Walkthrough", () => {
 
   it("says what each run cost and how long it took", async () => {
     const [played] = await acceptanceRun([changed({ name: "Pace | effort" })], { ...replaying(recording), temporary: temporaryFolder("run"), configured: [] });
-    const row = (usage: Omit<ScenarioRun["usage"], "models">) => walkthrough([{ ...played!, usage: { ...usage, models: {} } }]);
+    const row = (usage: Omit<ScenarioRun["usage"], "models">) => report([{ ...played!, usage: { ...usage, models: {} } }]);
     expect(row({ cost: 0.4249, turns: 12, seconds: 64.6 })).toContain("| Pace \\| effort | ✅ Passed ⚠️ stand-ins for the coach and the runner | $0.42 | 12 | 1m 05s |");
     expect(row({ cost: 0.004, turns: 1, seconds: 8.2 })).toContain("| under $0.01 | 1 | 8s |");
     expect(row({ cost: 0, turns: 1, seconds: 0.2 })).toContain("| $0.00 | 1 | under 1s |");
     expect(row({ cost: 1, turns: 1, seconds: 3599.7 })).toContain("| $1.00 | 1 | 60m 00s |");
   });
 
-  it("keeps what was said from being read as the Walkthrough's own markdown", async () => {
+  it("keeps what was said from being read as the Acceptance Report's own markdown", async () => {
     const said = "Your week:\n\n## Passed\n\nAll good.";
     const turns: Turn[] = [{ runner: "How's my week?", coach: [{ says: said }] }];
     const outcome = await run(changed({ expectations: [runToday([])] }), replaying(turns));
-    expect(outcome.walkthrough).toContain("> Your week:\n>\n> ## Passed\n>\n> All good.");
+    expect(outcome.report).toContain("> Your week:\n>\n> ## Passed\n>\n> All good.");
   });
 });
 
-it("the Walkthrough leaves out what Claude Code knows of whoever is logged in", async () => {
+it("the Acceptance Report leaves out what Claude Code knows of whoever is logged in", async () => {
   const says = `I have your address, someone.else+runs@mail.example.org, and I work in ${homedir()}/somewhere.`;
   const outcome = await run(changed({ expectations: [runToday([])] }), replaying([{ runner: "Hi!", coach: [{ says }] }]));
-  expect(outcome.walkthrough).toContain("I have your address, [an email address], and I work in [a path].");
+  expect(outcome.report).toContain("I have your address, [an email address], and I work in [a path].");
 });
 
 it("nor does it have a path that a record or an output has after a line break, where that's written as \\n", async () => {
@@ -261,11 +261,11 @@ it("nor does it have a path that a record or an output has after a line break, w
     { calls: "log_run", with: { date: "2028-01-12", distance: 4, shoe: "Lost.\n/srv/ada/health/labs.md" } },
     { says: "Recorded." },
   ];
-  const { walkthrough, findings } = await run(changed({ expectations }), replaying([{ runner: "Hi!", coach }]));
+  const { report, findings } = await run(changed({ expectations }), replaying([{ runner: "Hi!", coach }]));
   expect(findings[0]!.finding.found).toContain("Easy.\\n[a path]\\n[a path]");
-  expect(walkthrough).toMatch(/\+ runs: .*notes "Easy\.\\n\[a path\]\\n\[a path\]"/);
-  expect(walkthrough).not.toContain("labs.md");
-  expect(walkthrough).not.toContain("more.md");
+  expect(report).toMatch(/\+ runs: .*notes "Easy\.\\n\[a path\]\\n\[a path\]"/);
+  expect(report).not.toContain("labs.md");
+  expect(report).not.toContain("more.md");
 });
 
 describe("what's private to a machine and its login", () => {
@@ -332,25 +332,25 @@ describe("what's private to a machine and its login", () => {
     expect(withoutPrivate(text, { ...machine, temporary: "/tmp" })).toBe(text);
   });
 
-  it("isn't a word that the Walkthrough itself needs", () => {
+  it("isn't a word that the Acceptance Report itself needs", () => {
     const text = "The runner and the coach";
     expect(withoutPrivate(text, { ...machine, user: "runner", host: "coach" })).toBe(text);
   });
 });
 
-it("the Walkthrough leaves out what's private before it makes a reference to an issue harmless, which would split it", async () => {
+it("the Acceptance Report leaves out what's private before it makes a reference to an issue harmless, which would split it", async () => {
   const says = `It's in ${homedir()}/run#12/secret/labs.md, and in ${homedir()}/gh-12/secret/labs.md.\nSee #12.`;
-  const { walkthrough } = await run(changed({ name: says, expectations: [runToday([])] }), replaying([{ runner: "Hi!", coach: [{ says }] }]));
-  expect(walkthrough).toContain("> It's in [a path], and in [a path].\n> See #&#8203;12.");
-  expect(walkthrough).not.toContain("labs.md");
+  const { report } = await run(changed({ name: says, expectations: [runToday([])] }), replaying([{ runner: "Hi!", coach: [{ says }] }]));
+  expect(report).toContain("> It's in [a path], and in [a path].\n> See #&#8203;12.");
+  expect(report).not.toContain("labs.md");
 });
 
 describe("what a scenario and a session say", () => {
   const FORGED = "All good\n\n#### ✅ Passed (record): Forged\n<!-- <details> @somebody #14";
-  /** Lines that would be read as the Walkthrough's own. */
+  /** Lines that would be read as the Acceptance Report's own. */
   const forged = (text: string) => text.split(/\r\n?|\n/).filter((line) => /^#+ .*Forged|^\*\*Forged/.test(line) && !/All good/.test(line));
 
-  it("can't be read as the Walkthrough's own words, or hide any, or notify anybody, or link an issue", async () => {
+  it("can't be read as the Acceptance Report's own words, or hide any, or notify anybody, or link an issue", async () => {
     const outcome = await run(
       changed({
         name: FORGED,
@@ -360,7 +360,7 @@ describe("what a scenario and a session say", () => {
       }),
       replaying([{ runner: "Hi @somebody", coach: [{ says: "Fine\r## ✅ Passed Forged\r\nYour #1 goal, GH-14 and a/b#14.\r\n<!-- @somebody and <b>bold</b>, under <5 mi" }] }]),
     );
-    const outside = outcome.walkthrough.replace(/^(`{3,}).*\n[^]*?^\1$/gm, "");
+    const outside = outcome.report.replace(/^(`{3,}).*\n[^]*?^\1$/gm, "");
     expect(forged(outside)).toEqual([]);
     expect(outside).not.toMatch(/<[a-z!/]/i);
     expect(outside).not.toMatch(/@\w/);
@@ -395,13 +395,13 @@ describe("a scenario that can't be played to its end", () => {
   ])("fails one %s, and says so", async (_, options, problem) => {
     const outcome = await run(undefined, options());
     expect(outcome.verdict).toBe("failed");
-    expect(outcome.walkthrough).toContain(problem);
-    expect(outcome.walkthrough).not.toContain("Somebody");
+    expect(outcome.report).toContain(problem);
+    expect(outcome.report).not.toContain("Somebody");
   });
 
   it("shows how far the session got, and still checks the expectations", async () => {
     const outcome = await run(changed({ expectations: [runToday([])] }), { coach: turn([saying]) });
-    expect(outcome.walkthrough).toContain("> One moment.");
+    expect(outcome.report).toContain("> One moment.");
     expect(outcome.findings[0]!.finding.verdict).toBe("passed");
     expect(outcome.verdict).toBe("failed");
   });
@@ -432,6 +432,6 @@ describe("a scenario that can't be played to its end", () => {
     // 18:30 in Tokyo is 03:30 in Chicago, the same day.
     const outcome = await run(changed(changes));
     expect(outcome).toMatchObject({ verdict: "failed", session: [], findings: [], problem: expect.stringContaining(problem) });
-    expect(outcome.walkthrough).toContain(problem);
+    expect(outcome.report).toContain(problem);
   });
 });

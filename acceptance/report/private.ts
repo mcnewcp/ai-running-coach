@@ -13,7 +13,7 @@ const HERE: Machine = {
   user: username(),
 };
 
-/** Names of a user or a machine that say nothing about whose they are, and that the Walkthrough or a coach may need as words. */
+/** Names of a user or a machine that say nothing about whose they are, and that the Acceptance Report or a coach may need as words. */
 const ORDINARY = new Set(["runner", "coach", "judge", "claude", "root", "user", "admin", "node", "ubuntu", "debian", "localhost", "name", "path", "id"]);
 
 /** What can be in a path that isn't in quotes. */
@@ -34,7 +34,7 @@ const ABSOLUTE = String.raw`(?:file:/{1,3}|(?<!:)//|/)(?!/|dev/null)${IN_PATH}+`
 /**
  * `text` without what Claude Code tells every session about the machine and
  * whoever is logged in, in case the coach repeats it: their email address and
- * username, paths, ids and the machine's name. The Walkthrough is public, and
+ * username, paths, ids and the machine's name. The Acceptance Report is public, and
  * nothing synthetic needs any of them. A path in the checkout becomes one in
  * the repo.
  *

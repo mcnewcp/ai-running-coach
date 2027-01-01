@@ -10,6 +10,8 @@ The issue tracker is described in `docs/agents/issue-tracker.md`.
 
 The goal is the entire spec implemented on a single **integration branch**, with every ticket resolved the way the issue tracker closes work.
 
+The PR and its comments are where the agents work, and the owner doesn't read them. The owner reads the Walkthrough on the spec's issue, and your report at the end. Don't address the owner on the PR.
+
 The tickets are not a list of steps. They are a **task graph** with blocking relationships between them. This means there is always a **frontier** of tickets which are ready to be grabbed.
 
 Delegate all hands-on work, including debugging, to subagents, each started with a fresh context window.
@@ -50,10 +52,10 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 12. Once the checks are green, verify the PR's head commit. If the spec says that it needs no scenarios, skip this and mark the PR ready (`gh pr ready`). Otherwise:
    - Make a clean worktree at that commit, and start a fresh **verifier subagent** there that calls the Skill tool with `org-verify`. Give it the worktree, the commit and the spec's issue number for its scenarios, and **nothing about how the work was done**.
-   - Have another subagent post the Walkthrough on the PR, passed or not, as the `org-verify` skill says.
-   - **Every scenario passed**: mark the PR ready.
-   - **A scenario failed, is unclear, has no file, or its file expects less than the spec**: the PR stays a draft. Hand the Walkthrough to a fresh **implementer subagent**, which fixes the work and never loosens a scenario. Merge and review its work as in steps 5 and 8, push, wait for the checks, and verify the new head with a new verifier. It plays all the spec's scenarios again, because the earlier Acceptance Runs only speak for the earlier commit.
-   - **The same scenario didn't pass a second time**: stop, even if the reason is another one. Leave the PR a draft and report the failure itself to the owner: the scenario, what was expected and what was found both times, and a link to the Walkthrough. Don't try a third time unless they ask for it.
+   - Have another subagent post the Acceptance Report on the PR, passed or not, as the `org-verify` skill says.
+   - **Every scenario passed**: have a fresh subagent post the Walkthrough on the spec's issue, as the `org-verify` skill says, and mark the PR ready.
+   - **A scenario failed, is unclear, has no file, or its file expects less than the spec**: the PR stays a draft. Hand the Acceptance Report to a fresh **implementer subagent**, which fixes the work and never loosens a scenario. Merge and review its work as in steps 5 and 8, push, wait for the checks, and verify the new head with a new verifier. It plays all the spec's scenarios again, because the earlier Acceptance Runs only speak for the earlier commit.
+   - **The same scenario didn't pass a second time**: stop, even if the reason is another one. Leave the PR a draft, have the Walkthrough posted on the spec's issue, and report the failure itself to the owner: the scenario, what was expected and what was found both times, and a link to the Walkthrough. Don't try a third time unless they ask for it.
    - **A scenario couldn't be played** for a reason outside the work, such as no login: that isn't an attempt. The PR stays a draft until the reason is gone, with the owner's help if it takes that, and the commit is verified again.
 
    A commit pushed after this hasn't been verified: put the PR back to draft (`gh pr ready --undo`) and verify it.
@@ -61,3 +63,5 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 13. Resolve each ticket the way the issue tracker closes work. A ticket that still needs the human stays open, with a short checklist of what is left for them. So does one that names a scenario that didn't pass.
 
 14. Clean up all subagent worktrees, the verifiers' too.
+
+15. Report to the owner in a few lines: what's ready, a link to the Walkthrough, and a link to the PR for them to merge. Bring them at most two decisions, each with its options and your recommendation, and only ones about what gets built. Choices about how it's built are yours: they go in the PR's body, not to the owner.

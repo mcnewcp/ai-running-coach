@@ -7,7 +7,7 @@ import { expectationSchema } from "../acceptance/expectations";
 import { LIMITS } from "../acceptance/limits";
 import { acceptanceRun, type RunOptions, type ScenarioRun } from "../acceptance/run";
 import { readScenarios } from "../acceptance/scenario";
-import { walkthrough } from "../acceptance/walkthrough";
+import { report } from "../acceptance/report";
 import { replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
@@ -18,7 +18,7 @@ const recording = JSON.parse(readFileSync(join(import.meta.dirname, `fixtures/se
 async function run(options: Partial<Omit<RunOptions, "limits">> & { limits?: Partial<typeof LIMITS> } = {}) {
   const limits = { turns: 60, minutes: 15, dollars: 3, ...options.limits };
   const runs = await acceptanceRun(readScenarios([TRACER]), { ...replaying(recording), temporary: temporaryFolder("run"), configured: [], ...options, limits });
-  return { ...runs[0]!, walkthrough: walkthrough(runs) };
+  return { ...runs[0]!, report: report(runs) };
 }
 
 afterEach(() => void vi.restoreAllMocks());
@@ -51,18 +51,18 @@ function timeIsUpWith(): string {
 const printing = (line: object, then = "") => shell(`cat > /dev/null\ncat <<'END'\n${JSON.stringify(line)}\nEND\n${then}`);
 
 describe("what a scenario takes", () => {
-  it("is in the Walkthrough: its cost, turns and duration, and the coach's model", async () => {
+  it("is in the Acceptance Report: its cost, turns and duration, and the coach's model", async () => {
     // The coach is started twice, for 5 cents and a call and a reply each. The runner is asked 3 times, for a cent.
     const outcome = await run();
     expect(outcome.usage).toEqual({ cost: expect.closeTo(0.13), turns: 4, seconds: expect.any(Number), models: { coach: "stand-in-coach" } });
-    expect(outcome.walkthrough).toMatch(/\| ✅ Passed .*\| \$0\.13 \| 4 \| (under )?\d+s \|/);
-    expect(outcome.walkthrough).toContain("the coach was stand-in-coach");
+    expect(outcome.report).toMatch(/\| ✅ Passed .*\| \$0\.13 \| 4 \| (under )?\d+s \|/);
+    expect(outcome.report).toContain("the coach was stand-in-coach");
   });
 
   it("is at least so much, if a program ended without saying what it took", async () => {
     const call = { type: "assistant", message: { content: [{ type: "tool_use", id: "1", name: "mcp__ai-running-coach__today", input: {} }] } };
     const outcome = await run({ coach: printing(call, "exit 3") });
-    expect(outcome.walkthrough).toContain("| at least $0.01 | at least 1 |");
+    expect(outcome.report).toContain("| at least $0.01 | at least 1 |");
   });
 
   /** The recorded coach, but for its last turn: then it prints `result`. */
@@ -108,10 +108,10 @@ describe("a limit", () => {
   it.each([
     ["turns", { turns: 2 }, "The scenario reached its turn limit (2 turns)."],
     ["spending", { dollars: 0.05 }, "The scenario reached its spending limit ($0.05)."],
-  ])("on %s ends the scenario, fails it, and is named in the Walkthrough", async (_, limits, problem) => {
+  ])("on %s ends the scenario, fails it, and is named in the Acceptance Report", async (_, limits, problem) => {
     const outcome = await run({ limits });
     expect(outcome).toMatchObject({ verdict: "failed", problem });
-    expect(outcome.walkthrough).toContain(problem);
+    expect(outcome.report).toContain(problem);
     // The recording has three.
     expect(outcome.session.filter(({ kind }) => kind === "coach")).toHaveLength(1);
   });
@@ -169,7 +169,7 @@ describe("a limit", () => {
     const judging = async (judge: string, limits: Partial<typeof LIMITS> = {}) => {
       const options = { ...replaying(recording), judge, temporary: temporaryFolder("run"), configured: [], limits: { turns: 60, minutes: 15, dollars: 3, ...limits } };
       const runs = await acceptanceRun([scenario()], options);
-      return { ...runs[0]!, walkthrough: walkthrough(runs) };
+      return { ...runs[0]!, report: report(runs) };
     };
     const verdict = { verdict: "passed", quote: "It's recorded" };
 

@@ -1,10 +1,10 @@
 // The `org-verify` skill tells an agent which command plays the Acceptance
-// Scenarios and where the Walkthrough is. An Acceptance Run costs money, so
+// Scenarios and where the Acceptance Report is. An Acceptance Run costs money, so
 // nobody would notice in CI if the command changed underneath it. These tests
 // ask the command itself, and play nothing.
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..");
@@ -39,8 +39,10 @@ describe("the org-verify skill", () => {
     }
   });
 
-  it("looks for the Walkthrough where the command writes it", () => {
-    const [written] = /\.scratch\/\S+\.md/.exec(help([]).stdout)!;
-    expect(new Set(skill.match(/\.scratch\/[^\s`]+/g))).toEqual(new Set([written]));
+  it("looks for the Acceptance Report and the Walkthrough where the command writes them", () => {
+    const { stdout } = help([]);
+    const [report] = /\.scratch\/\S+\.md/.exec(stdout)!;
+    const [, walkthrough] = /written beside it, as (\S+\.md)/.exec(stdout)!;
+    expect(new Set(skill.match(/\.scratch\/[^\s`]+\.md/g))).toEqual(new Set([report, join(dirname(report), walkthrough!)]));
   });
 });

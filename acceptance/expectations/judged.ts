@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { toolCallSchema } from "../tool-call";
-import { jsonWithoutPrivate } from "../walkthrough/private";
+import { jsonWithoutPrivate } from "../report/private";
 import { askJudge } from "./ask-judge";
 import { documentPath } from "./document";
 import { defineKind } from "./kind";
@@ -30,7 +30,7 @@ export const judged = defineKind(
     }
     const { verdict, quote, from, why } = await askJudge(evidence, statement, "anything", shown);
     const quoted = quote === null ? "" : `The judge quoted ${from}: ${jsonWithoutPrivate(quote)}\n\n`;
-    return { verdict, expected: statement, found: `${quoted}The judge was shown ${nameOf(source)}:\n\n${shown.text}`, reason: why };
+    return { verdict, expected: statement, found: `${quoted}The judge was shown ${nameOf(source)}:\n\n${shown.text}`, reason: why, ...(quote !== null && { quote: { text: quote, from } }) };
   },
   {
     names: ({ shown }) => (typeof shown === "string" ? { documents: [shown] } : { calls: [{ call: shown, made: true, onlyReads: true }] }),

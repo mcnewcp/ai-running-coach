@@ -13,7 +13,7 @@ export type Shown = {
   has(quote: string): boolean;
 };
 
-/** What `source` is called in the Walkthrough. */
+/** What `source` is called in the Acceptance Report. */
 export const nameOf = (source: string | ToolCall): string => (typeof source === "string" ? source : `the output of ${source.tool}${argsText(source.args)}`);
 
 /** What there is to show of `source`, which is a document's path or a call. Fails if the call does. */

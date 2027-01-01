@@ -1,6 +1,6 @@
 // The session's own record of the tools the coach called, as it's shown.
 import type { SessionEvent } from "./session";
-import { jsonWithoutPrivate, withoutPrivate } from "./walkthrough/private";
+import { jsonWithoutPrivate, withoutPrivate } from "./report/private";
 
 export type CallEvent = SessionEvent & { kind: "call" };
 
@@ -39,7 +39,7 @@ export function callsByMessage(session: SessionEvent[], { others = false } = {})
     if (event.kind !== "call" || !(event.ofServer || others)) continue;
     if (headed !== message) lines.push(`After the runner's message ${message}:`);
     headed = message;
-    // What the session's own tools were given can name places on the machine, and the Walkthrough is public.
+    // What the session's own tools were given can name places on the machine, and the Acceptance Report is public.
     lines.push(event.ofServer ? `${numbers.get(event)}. ${callLine(event)}` : `   ${event.tool} (the session's own)`);
   }
   return lines.join("\n");

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { toolCallSchema } from "../tool-call";
-import { jsonWithoutPrivate } from "../walkthrough/private";
+import { jsonWithoutPrivate } from "../report/private";
 import { differences } from "./contains";
 import { defineKind } from "./kind";
 

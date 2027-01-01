@@ -1,4 +1,4 @@
-import { jsonWithoutPrivate } from "../walkthrough/private";
+import { jsonWithoutPrivate } from "../report/private";
 
 /**
  * Every way in which `found` doesn't contain `expected`, one line each. An

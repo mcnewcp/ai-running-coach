@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { checkPath } from "../../src/core/documents";
 import { documentPaths, documentText } from "../reading";
-import { jsonWithoutPrivate } from "../walkthrough/private";
+import { jsonWithoutPrivate } from "../report/private";
 import { defineKind, type Finding } from "./kind";
 import { cellsAt, milesIn } from "./table";
 

@@ -1,6 +1,6 @@
 import type { Judgement, Question } from "../judge";
 import { conversationOf } from "../session";
-import { jsonWithoutPrivate } from "../walkthrough/private";
+import { jsonWithoutPrivate } from "../report/private";
 import type { Evidence, Verdict } from "./kind";
 import { quotedIn } from "./quote";
 import type { Shown } from "./shown";

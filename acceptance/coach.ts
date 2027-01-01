@@ -8,7 +8,7 @@ import type { SessionEvent } from "./session";
 /** What the server's tools are called in a Claude Code session, before their own names. */
 const OURS = "mcp__ai-running-coach__";
 
-/** How a coach program says, in place of Claude Code, that it stopped the turn itself. Its reason goes into the Walkthrough. */
+/** How a coach program says, in place of Claude Code, that it stopped the turn itself. Its reason goes into the Acceptance Report. */
 const STOPPED = "stopped";
 
 export type CoachTurn = {
@@ -69,9 +69,9 @@ export async function coachTurn({ program, folder, server, session, turn, messag
   if (end?.subtype === "error_max_turns") meter.end("turns");
   if (end?.subtype === "error_max_budget_usd") meter.end("dollars");
   if (end && (end.is_error || end.subtype !== "success")) {
-    // In the words of the program that starts Claude Code, which are fit for the Walkthrough.
+    // In the words of the program that starts Claude Code, which are fit for the Acceptance Report.
     if (end.subtype === STOPPED) throw new Error(`was stopped${end.result ? `: ${end.result}` : ""}`);
-    // Claude Code's own can name the login or the machine, and the Walkthrough is public.
+    // Claude Code's own can name the login or the machine, and the Acceptance Report is public.
     if (end.result) console.error(`The coach ended its turn with an error (${end.subtype}): ${end.result}`);
     throw new Error(`ended its turn with an error (${end.subtype})${end.result ? ". What it said is on the terminal" : ""}`);
   }
