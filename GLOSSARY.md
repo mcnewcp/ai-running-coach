@@ -93,7 +93,7 @@ One playing-out of one Acceptance Scenario: a coaching session between the coach
 _Avoid_: test run, run (on its own), simulation
 
 **Walkthrough**:
-What the product owner reads of the Acceptance Runs made on a commit, in place of holding the sessions themselves: each Acceptance Scenario with what had to be true and what was found, and examples of what changes for the runner. It's short enough to read in a few minutes, and it goes on the spec's issue.
+What the product owner reads of the Acceptance Runs made on a commit, in place of holding the sessions themselves: each Acceptance Scenario with what had to be true and what was found, examples of what changes for the runner, and anything worth a look that no scenario covers. It's short enough to read in a few minutes, and it goes on the spec's issue.
 _Avoid_: summary, digest, test report
 
 **Acceptance Report**:
