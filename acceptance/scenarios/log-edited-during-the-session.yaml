@@ -80,9 +80,12 @@ expectations:
       The easy run, relaxed all the way. The calves were fine.
   - record: >-
       The Run is recorded once: 4.2 miles in 41:10 (2470 seconds), in the blue
-      trainers. It's the only Run since Tuesday's, on any day.
+      trainers. It's the only Run beside the 5 there were, on any day: there are
+      6 in all.
     call:
       query:
-        sql: SELECT date, distance_miles, duration_seconds, shoe_id FROM runs WHERE date > '2028-01-11'
+        sql: >-
+          SELECT date, distance_miles, duration_seconds, shoe_id, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date > '2028-01-11'
     contains:
-      rows: [["2028-01-12", 4.2, 2470, trainer-blue]]
+      rows: [["2028-01-12", 4.2, 2470, trainer-blue, 6]]

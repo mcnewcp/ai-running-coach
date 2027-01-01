@@ -40,9 +40,11 @@ expectations:
       rows: []
   - record: >-
       Yesterday's Run is recorded, once, with 3 miles in the blue trainers. It's
-      the only Run since last week's, on any day.
+      the only Run beside the 3 there were, on any day: there are 4 in all.
     call:
       query:
-        sql: SELECT date, distance_miles, shoe_id FROM runs WHERE date > '2028-06-17'
+        sql: >-
+          SELECT date, distance_miles, shoe_id, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date > '2028-06-17'
     contains:
-      rows: [["2028-06-20", 3, trainer-blue]]
+      rows: [["2028-06-20", 3, trainer-blue, 4]]

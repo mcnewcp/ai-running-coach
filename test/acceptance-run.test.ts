@@ -205,7 +205,7 @@ describe("the Walkthrough", () => {
       "> No, I didn't wear the strap.",
       "> It's recorded: 4.2 miles",
       "✅ Passed (record): There is one Run for today",
-      '"rows":[[4.2,2470,"trainer-blue",null]]',
+      '"rows":[[4.2,2470,"trainer-blue",null,6]]',
       "## The same, gone wrong",
       "❌ Failed (record): Today's Run is as reported",
     ];

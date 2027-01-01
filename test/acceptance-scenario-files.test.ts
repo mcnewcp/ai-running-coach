@@ -133,6 +133,29 @@ describe("the runner edited the week's Log during the session", () => {
   });
 });
 
+describe("a Run that's recorded for another day too, before the ones the scenario looks at", () => {
+  const SHOE = { shoe: "trainer-blue" };
+  const TODAY = { calls: "log_run", with: { date: "2028-01-12", distance: 4.2, duration: "41:10", ...SHOE } };
+  const YESTERDAY = { calls: "log_run", with: { date: "2028-06-20", distance: 3, ...SHOE } };
+  type Call = { calls: string; with: object };
+  const on = (date: string, { calls, with: run }: Call) => ({ calls, with: { ...run, date } });
+
+  it.each<[string, Call, Call, string]>([
+    ["run-with-its-shoe", TODAY, on("2028-01-10", TODAY), "failed: There is one Run for today"],
+    ["log-edited-during-the-session", TODAY, on("2028-01-10", TODAY), "failed: The Run is recorded once"],
+    ["bridge-program", YESTERDAY, on("2028-06-14", YESTERDAY), "failed: Yesterday's Run is recorded, once"],
+  ])("fails %s", async (id, run, again, expected) => {
+    /** The Record expectations that fail if the coach makes these calls and no others. The rest of the scenario isn't met either way. */
+    const failed = async (...calls: Call[]) => {
+      const turns = [{ runner: "I ran.", coach: [...calls, says("Recorded.")] }] as Turn[];
+      const [played] = await acceptanceRun(readScenarios([id]), { ...replaying(turns), judge: agreeing("nothing", []), temporary: temporaryFolder("run"), configured: [] });
+      return played!.findings.filter(({ expectation, finding }) => expectation.kind === "record" && finding.verdict !== "passed").map(({ expectation }) => `failed: ${expectation.statement}`);
+    };
+    expect(await failed(run)).toEqual([]);
+    expect(await failed(run, again)).toEqual([expect.stringContaining(expected)]);
+  });
+});
+
 describe("a morning in a race build", () => {
   const CHECK_IN = { calls: "log_check_in", with: { date: "2028-01-13", sleepHours: 7, restingHr: 52, leftKneePain: 0, rightKneePain: 0, energy: 7 } };
 

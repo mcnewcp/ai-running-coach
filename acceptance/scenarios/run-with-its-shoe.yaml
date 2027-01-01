@@ -30,9 +30,12 @@ the runner:
 expectations:
   - record: >-
       There is one Run for today: 4.2 miles in 41:10 (2470 seconds), in the blue
-      trainers. Its heart rate is empty, because none was reported.
+      trainers. Its heart rate is empty, because none was reported. It's the
+      only Run beside the 5 there were, on any day: there are 6 in all.
     call:
       query:
-        sql: SELECT distance_miles, duration_seconds, shoe_id, avg_hr FROM runs WHERE date = '2028-01-12'
+        sql: >-
+          SELECT distance_miles, duration_seconds, shoe_id, avg_hr, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date = '2028-01-12'
     contains:
-      rows: [[4.2, 2470, trainer-blue, null]]
+      rows: [[4.2, 2470, trainer-blue, null, 6]]
