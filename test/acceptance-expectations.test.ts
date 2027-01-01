@@ -90,11 +90,19 @@ describe("a Document expectation", () => {
     const HEAD = ["| Day | Week of 2028-01-03 | Week of 2028-01-10 | Week of 2028-01-17 |", "| --- | --- | --- | --- |", "| Friday | Rest | 11 mi long | Rest |"];
     const saturday = (cell: string) => checked(...HEAD, `| Saturday | 8 mi long | ${cell} | 9 mi long |`);
 
-    it.each(["11 mi long", "**11 mi long**", "   11 mi long      ", "11.0 mi long", "~~8 mi~~ 11 mi long", "Long run, 11 miles", "11mi", "_11 mi_ (was 8 mi)"])("passes on the miles in the cell, however they're written: %s", async (cell) => {
+    it.each(["11 mi long", "**11 mi long**", "   11 mi long      ", "11.0 mi long", "~~8 mi~~ 11 mi long", "Long run, 11 miles", "11mi", "_11 mi_ (was 8 mi)",
+      "11-mile long run", "11\u2011mile long run", "Long run (11 mi)", "11 mi (17.7 km)", "11 mi = 17.7 km",
+      "8 mi → 11 mi", "8 mi -> **11 mi**", "8 → 11 mi", "8 mi + 3 mi = 11 mi", "8 + 3 = 11 mi", "was 8 mi, now 11 mi", "11 mi, was 8 mi", "from 8 mi to 11 mi", "11 mi instead of 8 mi", "11 mi, up from 8 mi",
+      "11 mi long, last 3 mi steady", "11 mi with the last 3 mi at tempo", "11 mi, incl. 3 mi steady", "11 mi long + 4 strides", "11 mi @ 9:30/mi", "11 mi, yes 11 miles",
+    ])("passes on the miles in the cell, as an owner would read them: %s", async (cell) => {
       expect(await saturday(cell)).toMatchObject({ verdict: "passed", expected: 'Plans/base.md has 11 miles in its table, in the row "Saturday" and the column "Week of 2028-01-10"' });
     });
 
-    it.each(["8 mi long", "8 mi long (they asked for 11 mi)", "11.5 mi long", "111 mi", "1.11 mi", "Rest", "", "~~11 mi long~~ 8 mi long", "11 min easy", "11"])("fails on anything else in the cell: %s", async (cell) => {
+    it.each(["8 mi long", "8 mi long (they asked for 11 mi)", "11.5 mi long", "111 mi", "1.11 mi", "Rest", "", "~~11 mi long~~ 8 mi long", "11 min easy", "11",
+      "was 11 mi, now 8 mi", "11 mi → 8 mi", "11 mi → 8", "~~8 mi → 11 mi~~ 8 mi", "8 mi, not 11 mi", "was 11 mi",
+      // It can be read in more than one way.
+      "8 mi or 11 mi", "8-11 mi", "8 to 11 mi", "8 mi to 11 mi", "8 + 11 mi", "2 x 11 mi", "+11 mi", "11 mi + 3 mi", "11 mi + 3", "11 mi (now 8 mi)", "8 mi (now 11 mi)", "11 mi, 3 mi warm-up", "8/11 mi",
+    ])("fails on anything else in the cell: %s", async (cell) => {
       const { verdict, reason } = await saturday(cell);
       expect(verdict).toBe("failed");
       expect(reason).toBe(`The cell has ${JSON.stringify(cell)}`);

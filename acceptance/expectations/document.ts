@@ -18,7 +18,7 @@ const text = z.string().trim().min(1);
 
 /**
  * A Document expectation: a document exists, or doesn't, or contains some text
- * word for word, or has so many miles in a table, however that's written.
+ * word for word, or has so many miles in a table (table.ts says how that's read).
  */
 export const document = defineKind(
   "document",
