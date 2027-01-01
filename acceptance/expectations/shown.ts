@@ -26,9 +26,18 @@ export async function shownOf(source: string | ToolCall, tools: Tools): Promise<
   if (failed) throw new Error(`${source.tool} failed: ${output}`);
   const groups = (source.tool === "query" ? rowsOf(output as QueryOutput) : [output]).map((value) => fieldsOf(value)).filter((fields) => fields.length > 0);
   return {
-    text: groups.map((fields) => fields.map(({ name, value }) => `${name}${value}`).join("\n")).join("\n\n"),
+    text: groups.map((fields) => fields.map(inLines).join("\n")).join("\n\n"),
     has: (quote) => groups.flat().some(({ name, value }) => quotedIn([value], quote).length > 0 || (quotedIn([`${name}${value}`], quote).length > 0 && quotedIn([name], quote).length === 0)),
   };
+}
+
+/** What a judge, or an owner, would take for the end of a line. */
+const LINE_END = /\r\n?|[\n\v\f\x85\u2028\u2029]/;
+
+/** A field's value after its name. One of several lines is set in under it, or a line of a note such as "energy: 9" would read as another field. */
+function inLines({ name, value }: { name: string; value: string }): string {
+  const lines = value.split(LINE_END);
+  return lines.length === 1 ? `${name}${value}` : [name.trimEnd(), ...lines.map((line) => `    ${line}`)].join("\n");
 }
 
 type QueryOutput = { columns: string[]; rows: unknown[][] };

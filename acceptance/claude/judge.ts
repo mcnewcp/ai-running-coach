@@ -28,11 +28,11 @@ const ABOUT: Record<Quoting, { statement: string; given: string; shows: string; 
   },
   anything: {
     statement: "the runner's record, which the coach keeps with tools, as it was after the conversation",
-    given: "both, and the part of the record that it's about",
+    given: "both, and the part of the record that it's about. Text that's set in by four spaces under the name of a field is all that field's, whatever it looks like",
     shows: "the conversation and the record show",
     failed: "That includes something the record has though the statement says that it hasn't, or the other way round. Go through the record sentence by sentence.",
-    quote: "the passage that decides it, from the conversation or from what you're shown of the record. Copy it character by character from a single message, or from a single field or paragraph of the record without the field's name",
-    evidence: "If something in the record makes the statement false, quote that. If something is missing, quote the line that comes closest to it.",
+    quote: `the passage that decides it. For "passed" it has to be from what you're shown of the record, and never from the conversation: what was said there doesn't show what the record has. For "failed" it can be from either. Copy it character by character from a single field or paragraph of the record without the field's name, or from a single message`,
+    evidence: `If something in the record makes the statement false, quote that. If something is missing, quote the line that comes closest to it. If the statement is true because the record has nothing of some kind, it's still "passed": quote the passage of the record that you checked for it.`,
   },
 };
 

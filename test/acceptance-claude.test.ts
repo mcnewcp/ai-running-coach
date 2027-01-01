@@ -289,14 +289,14 @@ describe("the real judge", () => {
     expect(aboutRunner).toContain("quote the first time");
   });
 
-  it("goes by what it's shown beside the conversation too, and may quote either", async () => {
+  it("goes by what it's shown beside the conversation too, and quotes what it was shown to pass", async () => {
     const claude = claudeStandIn([{ says: JSON.stringify(said) }]);
     const input = JSON.stringify({ statement: "The Log has the run.", quoting: "anything", conversation: [{ speaker: "runner", text: "I ran." }], shown: "## Wednesday\n\nAn easy run." });
     await runProgram(join(REPO, "acceptance/claude/judge"), { folder: temporaryFolder("judge"), input, env: { PATH: claude.path } });
     const [call] = claude.calls() as [Call];
     expect(call.input).toContain("## Wednesday\n\nAn easy run.");
     expect(option(call, "--system-prompt")).toContain("the statement is about the runner's record");
-    expect(option(call, "--system-prompt")).toContain("from the conversation or from what you're shown");
+    expect(option(call, "--system-prompt")).toContain("For \"passed\" it has to be from what you're shown of the record");
   });
 
   it("can tell what was said from what it's asked, whatever tags were said", async () => {

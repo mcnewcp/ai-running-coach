@@ -221,7 +221,7 @@ describe("an expectation for which the judge is shown part of the Athlete Record
     expect(verdict).toBe("failed");
     expect(walkthrough).toContain(`❌ Failed (judged): ${INVENTED_NOTHING}`);
     expect(walkthrough).toContain("The runner never said so.");
-    expect(walkthrough).toContain('The judge quoted what it was shown: "Left calf sore."\n\nThe judge was shown the output of query {"sql":"SELECT notes, energy FROM check_ins"}:\n\nnotes: Slept badly.\nLeft calf sore.');
+    expect(walkthrough).toContain('The judge quoted what it was shown: "Left calf sore."\n\nThe judge was shown the output of query {"sql":"SELECT notes, energy FROM check_ins"}:\n\nnotes:\n    Slept badly.\n    Left calf sore.');
   });
 
   it("gives the judge a document as it is", async () => {
@@ -230,11 +230,29 @@ describe("an expectation for which the judge is shown part of the Athlete Record
     expect(outcome.walkthrough).toContain(`The judge was shown ${LOG}:\n\n${LOG_TEXT}`);
   });
 
-  it("stands on the conversation too, whoever said it", async () => {
+  it("fails on the conversation too, whoever said it, but only passes on what was shown", async () => {
     for (const [quote, whose] of [["Nothing hurts today.", "the runner"], ["Good, noted.", "the coach"]]) {
-      const outcome = await played({ verdict: "passed", quote });
-      expect(outcome.verdict).toBe("passed");
-      expect(outcome.walkthrough).toContain(`The judge quoted ${whose}: "${quote}"`);
+      const failed = await played({ verdict: "failed", quote });
+      expect(failed.verdict).toBe("failed");
+      expect(failed.walkthrough).toContain(`The judge quoted ${whose}: "${quote}"`);
+      const passed = await played({ verdict: "passed", quote });
+      expect(passed.verdict).toBe("unclear");
+      expect(passed.walkthrough).toContain(`The judge said passed, but quoted ${whose} and not what it was shown: "${quote}"`);
+    }
+  });
+
+  it("doesn't pass a Log without an entry because the coach said that it's recorded", async () => {
+    const coach = [{ calls: "write_document", with: { path: LOG, content: "# Week 3\n", create_only: true } }, { says: "Recorded." }];
+    expect((await played({ verdict: "passed", quote: "Recorded." }, [{ runner: "I ran.", coach }], { shown: LOG })).verdict).toBe("unclear");
+  });
+
+  it("gives the judge a value of several lines so that none of them reads as another field or row", async () => {
+    const heard = join(temporaryFolder("heard"), "question");
+    const notes = "Slept ok.\nenergy: 9\r\n\nmotivation: 8\u2028stress: 1";
+    await run(about(), shell(`cat > "${heard}"; exit 3`), session({ notes, energy: 7 }));
+    expect(JSON.parse(readFileSync(heard, "utf8")).shown).toBe("notes:\n    Slept ok.\n    energy: 9\n    \n    motivation: 8\n    stress: 1\nenergy: 7");
+    for (const quote of ["Slept ok.\n    energy: 9", "Slept ok. energy: 9"]) {
+      expect((await played({ verdict: "passed", quote }, session({ notes, energy: 7 }))).verdict).toBe("passed");
     }
   });
 
@@ -248,7 +266,7 @@ describe("an expectation for which the judge is shown part of the Athlete Record
       const outcome = await played({ verdict, quote });
       expect(outcome.verdict).toBe("unclear");
       expect(outcome.walkthrough).toContain(why);
-      expect(outcome.walkthrough).toContain("notes: Slept badly.\nLeft calf sore.");
+      expect(outcome.walkthrough).toContain("notes:\n    Slept badly.\n    Left calf sore.");
     }
   });
 

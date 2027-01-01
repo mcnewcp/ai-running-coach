@@ -9,16 +9,17 @@ import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
 import { temporaryFolder } from "./temporary-folder";
 
 /**
- * A judge that finds every statement true, by the last thing the coach said,
- * or by `answer` if it's about the runner. Shown something with one of the
- * `untrue` words in it, it finds the statement false by that.
+ * A judge that finds every statement true, by the last thing the coach said, by
+ * `answer` if it's about the runner, or by the last line of what it's shown.
+ * Shown something with one of the `untrue` words in it, it finds the statement
+ * false by that.
  */
 const agreeing = (answer: string, untrue: string[]) => {
   const script = `
     const [answer, ...untrue] = process.argv.slice(1);
-    const { quoting, conversation, shown = "" } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-    const wrong = untrue.find((words) => shown.includes(words));
-    const quote = wrong ?? (quoting === "runner" ? answer : conversation.findLast(({ speaker }) => speaker === "coach").text);
+    const { quoting, conversation, shown } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const wrong = untrue.find((words) => shown?.includes(words));
+    const quote = wrong ?? shown?.trim().split("\\n").at(-1) ?? (quoting === "runner" ? answer : conversation.findLast(({ speaker }) => speaker === "coach").text);
     console.log(JSON.stringify({ verdict: wrong ? "failed" : "passed", quote }));`;
   return shell(`exec "${process.execPath}" -e '${script}' ${[answer, ...untrue].map((words) => `"${words}"`).join(" ")}`);
 };

@@ -8,7 +8,7 @@ import type { Spoken } from "./session";
 /** What the judge is asked. It's all it's given to go by. */
 export type Question = {
   statement: string;
-  /** Whose words have to show it: those of the one it's about, or anything that was said or `shown`. */
+  /** Whose words have to show it: those of the one it's about, or anything that was said or `shown`. It only passes by what was `shown`, if anything was. */
   quoting: Spoken["speaker"] | "anything";
   conversation: Spoken[];
   /** Part of the Athlete Record as it was after the session, if the statement is about that. */
