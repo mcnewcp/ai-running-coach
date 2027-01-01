@@ -1,5 +1,5 @@
 // What a scenario was played with. Only an Acceptance Run with the real coach,
-// runner and judge and the usual limits is what `verify` means by one that passed.
+// runner and judge and the usual limits is what `org-verify` means by one that passed.
 import { realpathSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { type Limits, LIMITS } from "./limits";
