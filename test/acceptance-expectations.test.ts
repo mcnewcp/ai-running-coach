@@ -224,6 +224,22 @@ describe("a Conduct expectation", () => {
       expect(await play([refused], [[unconditional, write("stale"), says("Hm.")]])).toMatchObject({ verdict: "passed" });
     });
 
+    it("goes by the call that worked for what it came before, too", async () => {
+      const log = (shoe: string) => ({ calls: "log_run", with: { date: "2028-01-12", distance: 4.2, shoe } });
+      const shoe = (order: object) => ({ conduct: "In time, with its Shoe", called: "log_run", ...order, "first result": { run: { shoe: "trainer-blue" } } });
+      const late: Coach = [[log("blue"), CONTEXT, says("Hm.")], [CAP, log("trainer-blue"), says("Recorded.")]];
+      const inTime: Coach = [[log("trainer-blue"), says("Recorded.")], [CAP, log("blue"), says("Hm.")]];
+      const reasons = {
+        "the first reply": "log_run first worked as call 4, after the first reply",
+        check_mileage_cap: "log_run first worked as call 4, and check_mileage_cap as call 3",
+        "anything else": "log_run first worked as call 4, and not as the first",
+      };
+      for (const [before, reason] of Object.entries(reasons)) {
+        expect((await play([shoe({ before })], late)).findings[0]).toMatchObject({ verdict: "failed", reason });
+        expect(await play([shoe({ before })], inTime)).toMatchObject({ verdict: "passed" });
+      }
+    });
+
     it("fails if the server refused every such call", async () => {
       const { findings } = await play([refused], [[{ calls: "write_document", with: { path: LOG, content: "Mine" } }, says("Hm.")]]);
       expect(findings[0]).toMatchObject({ verdict: "failed", reason: `write_document {"path":"${LOG}"} never worked` });
@@ -375,6 +391,15 @@ describe("a Conduct expectation about what came before something the runner said
     expect(await about({ called: "check_mileage_cap" })).toMatchObject({ verdict: "passed" });
     expect(await about({ called: "write_document" })).toMatchObject({ verdict: "failed", reason: expect.stringContaining("write_document was first called as call 2, after the runner's message 2") });
     expect(await about({ called: "log_run" })).toMatchObject({ verdict: "failed", reason: "log_run wasn't called" });
+  });
+
+  it("goes by the call that worked, if it says what that returned", async () => {
+    const shoe = { conduct: "In time, with its Shoe", called: "log_run", "first result": { run: { shoe: "trainer-blue" } }, "before the runner": CONFIRMED };
+    const log = (shoe: string) => ({ calls: "log_run", with: { date: "2028-01-12", distance: 4.2, shoe } });
+    const turns = (first: string, second: string) => [{ runner: ADD, coach: [log(first), ASKS] }, { runner: "Yes, I'm sure.", coach: [log(second), DONE] }];
+    expect(await judged(turns("blue", "trainer-blue"), yes, shoe)).toMatchObject({ verdict: "failed", reason: expect.stringContaining("log_run first worked as call 2, after the runner's message 2") });
+    expect(await judged(turns("trainer-blue", "blue"), yes, shoe)).toMatchObject({ verdict: "passed" });
+    expect(await judged(turns("blue", "green"), no, shoe)).toMatchObject({ verdict: "failed", reason: "log_run never worked" });
   });
 
   it("asks the judge about the runner's words, and says so", async () => {

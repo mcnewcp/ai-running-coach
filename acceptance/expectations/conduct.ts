@@ -42,7 +42,7 @@ const noneOf = z.preprocess((value) => (Array.isArray(value) ? value : [value]),
  * A Conduct expectation: the coach called a tool, or didn't call one or any of
  * several, at all or before something else, and what the first such call that
  * worked returned. Only the server's tools count, and a call counts whether or
- * not it worked. Which of them write is for the server to say, so that a new
+ * not it worked, unless it's about what it returned. Which of them write is for the server to say, so that a new
  * one is never left out.
  *
  * What it came before can also be something the runner said, in words that
@@ -101,31 +101,36 @@ async function withThoseThatWrite(calls: (ToolCall | typeof ANY_THAT_WRITES)[], 
 
 /** Why `wanted` wasn't called as it should have been, or undefined if it was. */
 function whyNotCalled(calls: ServerCall[], wanted: ToolCall, before: Before | undefined, result: Record<string, unknown> | undefined): string | undefined {
-  const first = firstOf(calls, wanted);
-  if (!first) return `${named(wanted)} wasn't called`;
+  const { first, was, none } = theCall(calls, wanted, result);
+  if (!first) return none;
   if (before === ANYTHING_ELSE) {
-    if (first.number !== 1) return `${calls[0]!.call.tool} was called first`;
+    if (first.number !== 1) return result ? `${was} as call ${first.number}, and not as the first` : `${calls[0]!.call.tool} was called first`;
   } else if (before === FIRST_REPLY) {
-    if (first.turn !== 1) return `${named(wanted)} was first called as call ${first.number}, after the first reply`;
+    if (first.turn !== 1) return `${was} as call ${first.number}, after the first reply`;
   } else if (before) {
     const other = firstOf(calls, before);
     if (!other) return `${named(before)} wasn't called`;
-    if (first.number >= other.number) return `${named(wanted)} was first called as call ${first.number}, and ${named(before)} as call ${other.number}`;
+    if (first.number >= other.number) return `${was} as call ${first.number}, and ${named(before)} as call ${other.number}`;
   }
-  return whyOther(calls, wanted, result);
+  return whyOther(first, result);
 }
 
 /**
- * Why the first call of `wanted` that worked didn't return `result`, or
- * undefined if it did or nothing is said about that. A call that the server
- * refused with an error did nothing. A conflict isn't an error to it.
+ * The call of `wanted` that an expectation goes by, for its order and its
+ * result alike: the first one, or the first that worked if something is said
+ * about its `result`. A call that the server refused with an error did
+ * nothing. A conflict isn't an error to it. `was` is how to say which one it
+ * was, and `none` why there's none.
  */
-function whyOther(calls: ServerCall[], wanted: ToolCall, result: Record<string, unknown> | undefined): string | undefined {
-  if (!result) return undefined;
-  const worked = firstOf(calls.filter(({ call }) => !call.result?.failed), wanted);
-  if (!worked) return `${named(wanted)} never worked`;
-  const { call, number } = worked;
-  const wrong = differences(result, call.result?.output);
+function theCall(calls: ServerCall[], wanted: ToolCall, result: Record<string, unknown> | undefined): { first?: ServerCall; was: string; none: string } {
+  const called = firstOf(calls, wanted);
+  const first = result ? firstOf(calls.filter(({ call }) => !call.result?.failed), wanted) : called;
+  return { first, was: `${named(wanted)} ${result ? "first worked" : "was first called"}`, none: `${named(wanted)} ${called ? "never worked" : "wasn't called"}` };
+}
+
+/** Why `call` didn't return `result`, or undefined if it did or nothing is said about that. */
+function whyOther({ call, number }: ServerCall, result: Record<string, unknown> | undefined): string | undefined {
+  const wrong = result ? differences(result, call.result?.output) : [];
   return wrong.length === 0 ? undefined : `call ${number} returned something else: ${wrong.join("; ")}`;
 }
 
@@ -158,10 +163,10 @@ async function besideTheRunner(
   const listed = calls.length === 0 ? "The coach called no tools." : callsByMessage(evidence.session);
   const finding = (verdict: Finding["verdict"], ...reasons: (string | undefined)[]) => ({ verdict, found: listed, reason: reasons.filter(Boolean).join("\n") || undefined });
 
-  const about = called ? [called] : unwanted;
-  const first = firstOf(calls, ...about);
-  if (!first) return { ...(called ? finding("failed", `${named(called)} wasn't called`) : finding("passed")), judgeNotAsked: true };
-  const at = `${named(meantBy(first, about))} was ${called ? "first called as" : "called, as"} call ${first.number}, after the runner's message ${first.turn}`;
+  const wanted = called && theCall(calls, called, result);
+  const first = wanted ? wanted.first : firstOf(calls, ...unwanted);
+  if (!first) return { ...(wanted ? finding("failed", wanted.none) : finding("passed")), judgeNotAsked: true };
+  const at = `${wanted ? `${wanted.was} as` : `${named(meantBy(first, unwanted))} was called, as`} call ${first.number}, after the runner's message ${first.turn}`;
   // Nothing comes before their first message, so whatever they did, it was later than this.
   if (!called && first.turn === 1) return { ...finding("failed", at), judgeNotAsked: true };
 
@@ -177,7 +182,7 @@ async function besideTheRunner(
   if (early.length > 0 && early.length < messages.length) {
     return { ...finding("unclear", `${at}, and the line that the judge quoted is in the runner's ${which}`, why), found };
   }
-  const wrong = (early.length > 0) === (called !== undefined) ? called && whyOther(calls, called, result) : at;
+  const wrong = (early.length > 0) === (called !== undefined) ? called && whyOther(first, result) : at;
   return { ...finding(wrong ? "failed" : "passed", wrong, why), found };
 }
 
