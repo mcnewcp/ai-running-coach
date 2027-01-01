@@ -74,7 +74,7 @@ Post it after every verification, passed or not.
 
 Post it when the owner is to read it: once every scenario passed, or when a failure is brought to them. While a failure is still being fixed, nothing goes on the spec's issue.
 
-A fresh subagent writes it, so that nobody's account of the work is in it. Give it the spec's issue number, the pull request's number, the two files and this section, and nothing about how the work was done. It reads the spec's body, not its comments, and the Acceptance Report.
+A fresh subagent writes it, so that nobody's account of the work is in it. Give it the spec's issue number, the pull request's number, the two files, the verifier's verdict on each scenario with the reason for any that isn't passed, and this section, and nothing about how the work was done. It reads the spec's body, not its comments, and the Acceptance Report.
 
 1. **Start from the Walkthrough as the command wrote it**, in a copy outside the tracked files: the command writes the file anew each time it plays. Change nothing in it. Its verdicts are the command's.
 2. **If the verifier's verdict on a scenario isn't the Walkthrough's**, say so in a line under the first one. That's a scenario of the spec that has no file, a file that expects less than the spec, or an Acceptance Run that was broken off and counts as failed.

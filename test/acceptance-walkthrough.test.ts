@@ -84,6 +84,18 @@ describe("the Walkthrough", () => {
     expect(text).not.toContain("x".repeat(401));
   });
 
+  it("leaves out what's private before it cuts, so that no part of it is left at the cut", async () => {
+    const text = `${"x".repeat(390)} jane.doe@example.com ${"y".repeat(400)}`;
+    const quoted = counted(await passing());
+    quoted.findings[0]!.finding.quote!.text = text;
+    const found = counted(await failing());
+    Object.assign(found.findings[1]!.finding, { reason: text, expected: text, found: text });
+    for (const run of [quoted, found]) {
+      expect(walkthrough([run])).toContain("(The rest is in the Acceptance Report.)");
+      expect(walkthrough([run])).not.toContain("jane");
+    }
+  });
+
   it("fails a scenario that failed once, and shows the Acceptance Run that did", async () => {
     const text = walkthrough([counted(await failing()), counted(await passing())]);
     expect(text).toContain("### ❌ A longer Saturday (passed 1 of 2 Acceptance Runs)\n\n**Acceptance Run 1 of 2:**\n\n- ❌ ");

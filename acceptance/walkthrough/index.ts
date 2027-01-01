@@ -40,7 +40,11 @@ export function criteria({ scenario, findings, problem }: ScenarioRun): string {
   return [...(problem === null ? [] : [`**The scenario wasn't played to its end.** ${oneLine(problem)}`]), ...(all.length > 0 ? [all.join(spaced ? "\n\n" : "\n")] : [])].join("\n\n");
 }
 
-const shortened = (text: string): string => (text.length > LENGTH ? `${text.slice(0, LENGTH).trimEnd()}…\n(The rest is in the Acceptance Report.)` : text);
+/** Cut to what the owner is shown. What's private goes first: half an email address at the cut wouldn't be known for one. */
+function shortened(text: string): string {
+  const left = withoutPrivate(text);
+  return left.length > LENGTH ? `${left.slice(0, LENGTH).trimEnd()}…\n(The rest is in the Acceptance Report.)` : left;
+}
 
 const indented = (text: string): string => text.split("\n").map((line) => (line === "" ? "" : `  ${line}`)).join("\n");
 
