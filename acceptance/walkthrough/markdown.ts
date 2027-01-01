@@ -1,4 +1,5 @@
 import type { Verdict } from "../expectations";
+import { withoutPrivate } from "./private";
 
 export const VERDICTS: Record<Verdict, string> = { passed: "✅ Passed", failed: "❌ Failed", unclear: "❔ Unclear" };
 
@@ -10,17 +11,18 @@ const LINE_END = /\r\n?|\n/;
  * a comment for one, which could hide what follows, `@name`, which would
  * notify whoever is called that, and `#14` or `GH-14`, which would link that
  * issue and be noted in it. A backslash or an entity for the @ doesn't prevent
- * that, but a space with no width after it does.
+ * that, but a space with no width after it does. What's private goes first,
+ * because such a space in a path or a name would hide it.
  */
 const inert = (text: string): string =>
-  text
+  withoutPrivate(text)
     .replace(/&(?=#?\w+;)/g, "&amp;")
     .replace(/<(?=[a-z/!?])/gi, "&lt;")
     .replace(/(#|\bGH-)(?=\d)/gi, "$1&#8203;")
     .replace(/@(?=[a-z\d])/gi, "@&#8203;");
 
 /** `text` in one line, for a title, a statement or an entry in a list. */
-export const oneLine = (text: string): string => inert(text.replace(/\s+/g, " ").trim());
+export const oneLine = (text: string): string => inert(withoutPrivate(text).replace(/\s+/g, " ").trim());
 
 /** `text` as a quotation, so that none of it reads as the Walkthrough's own. */
 export const quoted = (text: string): string => inert(text).split(LINE_END).map((line) => `> ${line}`.trimEnd()).join("\n");

@@ -295,6 +295,9 @@ describe("what's private to a machine and its login", () => {
     ["the system's version", "Linux 7.1.2-33-generic", "Linux [a version]"],
     ["the username", "Hi ada! Is adamant Ada here?", "Hi [a name]! Is adamant [a name] here?"],
     ["an id", "session AAAAaaaa-1111-4222-8333-bbbbbbbbbbbb", "session [an id]"],
+    ["an address on a machine with no name", "ssh ada@10.0.0.5, or eve@10.0.0.6.", "ssh [an email address], or [an email address]."],
+    ["one with spaces in its last name", "It's /home/ada/My Secret Notes, and /home/ada/notes is another", "It's [a path], and [a path] is another"],
+    ["a system's path after a closing mark", "(see)/mnt/backup/record.sqlite and 70%/etc/some/file", "(see)[a path] and 70%[a path]"],
     ["an email address", "someone.else+runs@mail.example.org", "[an email address]"],
     ["an escaped email address", "a.b\\@mail.example.org, a.b%40mail.example.org, a.b@&#8203;mail.example.org", "[an email address], [an email address], [an email address]"],
   ])("goes: %s", (_, text, left) => {
@@ -333,6 +336,13 @@ describe("what's private to a machine and its login", () => {
     const text = "The runner and the coach";
     expect(withoutPrivate(text, { ...machine, user: "runner", host: "coach" })).toBe(text);
   });
+});
+
+it("the Walkthrough leaves out what's private before it makes a reference to an issue harmless, which would split it", async () => {
+  const says = `It's in ${homedir()}/run#12/secret/labs.md, and in ${homedir()}/gh-12/secret/labs.md.\nSee #12.`;
+  const { walkthrough } = await run(changed({ name: says, expectations: [runToday([])] }), replaying([{ runner: "Hi!", coach: [{ says }] }]));
+  expect(walkthrough).toContain("> It's in [a path], and in [a path].\n> See #&#8203;12.");
+  expect(walkthrough).not.toContain("labs.md");
 });
 
 describe("what a scenario and a session say", () => {
