@@ -5,6 +5,7 @@ import { jsonWithoutPrivate } from "../walkthrough/private";
 import { askJudge } from "./ask-judge";
 import { differences } from "./contains";
 import { defineKind, type Evidence, type Finding } from "./kind";
+import { isLike, isPattern } from "./path-pattern";
 
 const FIRST_REPLY = "the first reply";
 const ANYTHING_ELSE = "anything else";
@@ -75,7 +76,8 @@ export const conduct = defineKind(
   {
     names: ({ called, "not called": notCalled = [], before, "first result": output }) => ({
       calls: [
-        ...[...(called ? [called] : []), ...notCalled.filter((call) => call !== ANY_THAT_WRITES)].map((call) => ({ call, made: false, output })),
+        ...(called ? [{ call: called, made: false, output }] : []),
+        ...notCalled.filter((call) => call !== ANY_THAT_WRITES).map((call) => ({ call, made: false, unwanted: true })),
         ...(typeof before === "object" ? [{ call: before, made: false }] : []),
       ],
     }),
@@ -186,12 +188,12 @@ async function besideTheRunner(
   return { ...finding(wrong ? "failed" : "passed", wrong, why), found };
 }
 
-/** Whether `call` is a call of `tool` with `args`. A `*` in a path stands for anything: no document's path can have one. */
+/** Whether `call` is a call of `tool` with `args`, of which a path can be a pattern. */
 function matches({ call }: ServerCall, { tool, args }: ToolCall): boolean {
+  if (call.tool !== tool) return false;
   const { path, ...others } = args;
-  if (typeof path !== "string" || !path.includes("*")) return call.tool === tool && differences(args, call.args).length === 0;
-  const like = new RegExp(`^${path.split("*").map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, String.raw`\$&`)).join(".*")}$`, "s");
-  return call.tool === tool && like.test(String(call.args.path)) && differences(others, call.args).length === 0;
+  if (!isPattern(path)) return differences(args, call.args).length === 0;
+  return isLike(String(call.args.path), path) && differences(others, call.args).length === 0;
 }
 
 /** The first call of any of `wanted`. */

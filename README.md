@@ -308,6 +308,7 @@ A tool counts as called even if the call failed, unless there's a `first result`
 - The file doesn't read as described above, or doesn't end in `.yaml` and would never be played.
 - The starting Athlete Record doesn't build on a throwaway server, or a call in it has an argument the tool would ignore.
 - An expectation names a tool, an argument or an output field the server hasn't got, or a value of the wrong type. `not called: log_rum` would pass whatever the coach did.
+- A path with a `*` is like no document of the starting Athlete Record, where the call mustn't be made or only reads. A misspelt `Program/*/Plans/*` would pass whatever the coach did. One that's to be written may be new, so that isn't checked: if it's misspelt, the scenario fails when it's played.
 - A `record` expectation's query doesn't run.
 - A `document` expectation or an edit in Obsidian is about a path where no document can be.
 - What a judge is to be `shown` can't be read, or is the output of a tool that writes.

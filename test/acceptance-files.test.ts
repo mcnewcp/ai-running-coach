@@ -125,6 +125,28 @@ describe("the check of the scenario files", () => {
     expect(await problemsWith(expecting(expectation))).toEqual([expect.stringContaining(`scenarios/evening.yaml: expectations > 1: ${problem}`)]);
   });
 
+  it.each<[string, object, string]>([
+    ["mustn't be written", { "not called": { write_document: { path: "Program/*/Plans/*" } } }, "Program/*/Plans/*"],
+    ["mustn't be written, among others", { "not called": ["log_run", { write_document: { path: "Programs/*/Plan/*" } }] }, "Programs/*/Plan/*"],
+    ["is read", { called: { read_document: { path: "Programs/*/Plan/*" } } }, "Programs/*/Plan/*"],
+    ["is read after something else", { called: "today", before: { read_document: { path: "Race/*" } } }, "Race/*"],
+  ])("names a scenario with a pattern that none of the documents there are like, for one that %s", async (_, fields, pattern) => {
+    expect(await problemsWith(expecting({ conduct: "As it should be", ...fields }))).toEqual([
+      `scenarios/evening.yaml: expectations > 1: no document of the starting Athlete Record is like "${pattern}", so it may be misspelt and never match. Add such a document to the record, or name the path`,
+    ]);
+  });
+
+  it("doesn't mind a pattern for a document that's only to be written, or that the runner adds", async () => {
+    const write = (path: string) => ({ write_document: { path } });
+    expect(await problemsWith(expecting({ conduct: "It wrote of the race", called: write("Races/*") }))).toEqual([]);
+    expect(await problemsWith(expecting({ conduct: "The Log was left alone", "not called": write("Programs/*/Logs/*") }))).toEqual([]);
+  });
+
+  it("doesn't take a document that another expectation only names for one that's there", async () => {
+    const expectations = [{ document: "No race yet", path: "Races/a.md", exists: false }, { conduct: "No race", "not called": { write_document: { path: "Races/*" } } }];
+    expect(await problemsWith(scenario({ expectations }))).toEqual([expect.stringContaining('expectations > 1: no document of the starting Athlete Record is like "Races/*"')]);
+  });
+
   it("names a scenario with an edit of a document that can't be there", async () => {
     const edit = { ...valid["edits in Obsidian"][0], document: "Logs/what now?.md" };
     expect(await problemsWith(scenario({ "edits in Obsidian": [edit] }))).toEqual([

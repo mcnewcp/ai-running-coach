@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { callProblems } from "./call-problems";
 import type { NamedCall } from "./expectations";
+import { isLike, isPattern } from "./expectations/path-pattern";
 import { EXTENSION, idsIn, readScenarios, readStartingPoint, type Scenario, type StartingPoint } from "./scenario";
 import { takeSnapshot } from "./snapshot";
 import { buildStartingPoint, buildStartingRecord, startFor } from "./starting-record";
@@ -73,9 +74,11 @@ async function scenarioProblems(scenario: Scenario, where: Where): Promise<strin
     for (const [index, { document }] of scenario.edits.entries()) {
       problems.push(...at("edits in Obsidian", index, await documentProblems(document, documents, tools)));
     }
+    // With those that the edits make. What's tried out below isn't there.
+    const there = [...documents.keys()];
     for (const [index, { names }] of scenario.expectations.entries()) {
       for (const named of names.calls) {
-        const wrong = callProblems(named, registered);
+        const wrong = [...callProblems(named, registered), ...patternProblems(named, there, registered)];
         problems.push(...at("expectations", index, wrong.length > 0 ? wrong : await queryProblems(named, tools)));
       }
       for (const path of names.documents) problems.push(...at("expectations", index, await documentProblems(path, documents, tools)));
@@ -96,6 +99,19 @@ async function queryProblems({ call, made }: NamedCall, tools: Tools): Promise<s
   if (!made || call.tool !== "query") return [];
   const { failed, output } = await tools.call(call);
   return failed ? [`query: ${output}`] : [];
+}
+
+/**
+ * Why a pattern for a document's path may never match, if the expectation
+ * needs it to be like one that's `there`: to be read, or, if the call mustn't
+ * be made, to show that it isn't misspelt. One that's to be written may be new,
+ * and the scenario fails if it never is.
+ */
+function patternProblems({ call: { tool, args }, unwanted }: NamedCall, there: string[], registered: Tool[]): string[] {
+  const { path } = args;
+  const reads = registered.find(({ name }) => name === tool)?.annotations?.readOnlyHint === true;
+  if (!isPattern(path) || !(unwanted || reads) || there.some((document) => isLike(document, path))) return [];
+  return [`no document of the starting Athlete Record is like "${path}", so it may be misspelt and never match. Add such a document to the record, or name the path`];
 }
 
 /** Why no document can ever be at `path`. If there's none in `documents`, it tries to write one. */

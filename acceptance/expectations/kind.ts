@@ -34,6 +34,8 @@ export type NamedCall = {
   call: ToolCall;
   /** Whether checking the expectation makes this very call. If not, the call is one the coach may make, with these arguments among others. */
   made: boolean;
+  /** Whether it mustn't be made, so that one which can never be passes unseen. */
+  unwanted?: boolean;
   /** Whether it has to be of a tool that only reads. */
   onlyReads?: boolean;
   /** What its output must have, if the expectation says so. */
