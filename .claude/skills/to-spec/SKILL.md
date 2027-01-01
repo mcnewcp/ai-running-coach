@@ -59,7 +59,7 @@ If the spec changes nothing the runner experiences, write "None: this changes no
   - The coach said where the week stands: 12.2 miles, against the Mileage Cap.
 </acceptance-scenario-example>
 
-"Must be true afterwards" is about what can be checked: the Athlete Record, the documents, the tools the coach called, and what the coach said.
+"Must be true afterwards" is about what can be checked: the Athlete Record, the documents, the tools the coach called, and what the coach said. A statement about the record or a document that takes judgement, such as "the note has nothing the runner didn't say", may be there too: it's judged by a model that's shown that part of it.
 
 ## Implementation Decisions
 

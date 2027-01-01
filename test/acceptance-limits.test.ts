@@ -1,8 +1,8 @@
 // What a scenario takes, and the limits that end it, with stand-ins for the
 // coach and the runner.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectationSchema } from "../acceptance/expectations";
 import { LIMITS } from "../acceptance/limits";
 import { acceptanceRun, type RunOptions } from "../acceptance/run";
@@ -19,6 +19,32 @@ async function run(options: Partial<Omit<RunOptions, "limits">> & { limits?: Par
   const limits = { turns: 60, minutes: 15, dollars: 3, ...options.limits };
   const runs = await acceptanceRun(readScenarios([TRACER]), { ...replaying(recording), temporary: temporaryFolder("run"), configured: [], ...options, limits });
   return { ...runs[0]!, walkthrough: walkthrough(runs) };
+}
+
+afterEach(() => void vi.restoreAllMocks());
+
+/**
+ * Has the time of a scenario be up as soon as the file is there that this
+ * returns the path of, however long the machine takes until then. A program
+ * makes it when it's where it's to be stopped. Only what waits for the usual 15
+ * minutes is brought forward, and what was to come some seconds after still
+ * does.
+ */
+function timeIsUpWith(): string {
+  const file = join(temporaryFolder("time"), "up");
+  const wait = globalThis.setTimeout;
+  let limit: number | undefined;
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, milliseconds = 0, ...more: []) => {
+    if (milliseconds < 10 * 60_000) return wait(run, milliseconds, ...more);
+    const after = milliseconds - (limit ??= milliseconds);
+    const poll = setInterval(() => {
+      if (!existsSync(file)) return;
+      clearInterval(poll);
+      wait(run, after);
+    }, 20);
+    return poll;
+  }) as typeof setTimeout);
+  return file;
 }
 
 /** A program that prints one line, and then does what `then` says. */
@@ -98,17 +124,17 @@ describe("a limit", () => {
     const said = { type: "assistant", message: { content: [{ type: "text", text: "One moment." }] } };
     // Claude Code says so in the runner's place when it's interrupted.
     const interrupted = { type: "user", message: { content: [{ type: "text", text: "[Request interrupted by user]" }] } };
-    const coach = printing(said, `echo '${JSON.stringify(interrupted)}'\nprintf '{"type":"assi'\nsleep 60 &\nsleep 60`);
-    const started = performance.now();
-    const outcome = await run({ coach, limits: { minutes: 0.02 } });
-    expect(outcome).toMatchObject({ verdict: "failed", problem: "The scenario reached its time limit (0.02 minutes)." });
+    const pids = join(temporaryFolder("pids"), "pids");
+    const coach = printing(said, `echo '${JSON.stringify(interrupted)}'\nprintf '{"type":"assi'\nsleep 600 &\necho "$$ $!" > "${pids}"\ntouch "${timeIsUpWith()}"\nsleep 600`);
+    const outcome = await run({ coach });
+    expect(outcome).toMatchObject({ verdict: "failed", problem: "The scenario reached its time limit (15 minutes)." });
     expect(outcome.session.at(-1)).toEqual({ kind: "coach", text: "One moment." });
-    expect(performance.now() - started).toBeLessThan(15_000);
+    for (const pid of readFileSync(pids, "utf8").trim().split(" ")) await vi.waitFor(() => expect(() => process.kill(Number(pid), 0)).toThrow("ESRCH"), 15_000);
   });
 
   it("on time stops the runner too", async () => {
-    const outcome = await run({ runner: shell("exec sleep 60"), limits: { minutes: 0.005 } });
-    expect(outcome.problem).toBe("The scenario reached its time limit (0.005 minutes).");
+    const outcome = await run({ runner: shell(`touch "${timeIsUpWith()}"; exec sleep 600`) });
+    expect(outcome.problem).toBe("The scenario reached its time limit (15 minutes).");
   });
 
   it.each([
@@ -150,7 +176,7 @@ describe("a limit", () => {
     it.each([
       ["has no money left", () => printing({ outOf: "dollars", dollars: 0.5 }), {}, "spending limit ($3.00)"],
       ["would go over", () => printing(verdict), { dollars: 0.13 }, "spending limit ($0.13)"],
-      ["takes too long", () => shell("exec sleep 60"), { minutes: 0.08 }, "time limit (0.08 minutes)"],
+      ["takes too long", () => shell(`touch "${timeIsUpWith()}"; exec sleep 600`), {}, "time limit (15 minutes)"],
     ])("fails the scenario if the judge %s, and leaves the expectation unclear", async (_, judge, limits, limit) => {
       const outcome = await judging(judge(), limits);
       expect(outcome).toMatchObject({ verdict: "failed", problem: `The scenario reached its ${limit}.`, findings: [{ finding: { verdict: "unclear" } }] });
