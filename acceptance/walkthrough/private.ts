@@ -53,6 +53,8 @@ function rulesFor({ home, temporary, checkout, host, release, user }: Machine): 
   // Longest first, so that one in another is taken for itself.
   const roots = [home, temporary, checkout].filter((path) => path.length > 1).sort((a, b) => b.length - a.length);
   const root = roots.map(slashed).join("|");
+  // `/tmp` by itself can also be the end of another path, as in `Resources/tmp.md`.
+  const itself = roots.map((path) => (path.lastIndexOf("/") > 0 ? "" : NOT_AFTER_A_WORD) + slashed(path)).join("|");
   const dashed = roots.map((path) => literal(path.replace(/[^A-Za-z0-9]/g, "-"))).join("|");
   const names = [host, host.split(".")[0]!, user].filter((name) => name.length > 1 && !ORDINARY.has(name.toLowerCase()));
   return [
@@ -63,7 +65,7 @@ function rulesFor({ home, temporary, checkout, host, release, user }: Machine): 
     [regex(String.raw`${NOT_AFTER_A_WORD}(["'\x60])${ABSOLUTE}/[^\n]*?(?=\\?\1)`), (_, quote) => `${quote}[a path]`],
     // The places that are known, whatever they come right after, or are in themselves.
     [regex(String.raw`(?:file:)?(?:(?:/+${IN_PATH}+)*?(?:${root})(?=/)|${NOT_AFTER_A_WORD}~(?=/))(?:/+${IN_PATH}*)+${AFTER_A_SPACE}`), pathOnly],
-    [regex(String.raw`${NOT_AFTER_A_WORD}(?:file:)?(?:${root})(?![\p{L}\p{N}_\-])${IN_PATH}*`), pathOnly],
+    [regex(String.raw`(?:file:)?(?:${itself})(?![\p{L}\p{N}_\-])${IN_PATH}*`), pathOnly],
     // As Claude Code names a folder's own folder.
     [regex(String.raw`(?<![\p{L}\p{N}_\-])(?:${dashed})(?![\p{L}\p{N}_])[\w\-]*`), "[a path]"],
     [regex(String.raw`${NOT_AFTER_A_WORD}${ABSOLUTE}(?:/+${IN_PATH}+)+/?${AFTER_A_SPACE}`), pathOnly],

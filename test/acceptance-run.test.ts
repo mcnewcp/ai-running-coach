@@ -282,6 +282,7 @@ describe("what's private to a machine and its login", () => {
     ["one after a doubled slash, as in a permission rule", "Read(//home/ada/secret/x.md), //var/tmp/of ada/run-1/coach/x", "Read([a path]), [a path]"],
     ["another absolute one after a doubled slash", "Read(//mnt/backup/x.md)", "Read([a path])"],
     ["one right after a word or another path", "n/home/ada/x.md, _/home/ada/y, 7/home/ada/z, -/var/tmp/of ada/z, ./home/ada/a, ]/home/ada/b", "n[a path], _[a path], 7[a path], -[a path], .[a path], ][a path]"],
+    ["the home directory itself right after a word", "Easy.\\n/home/ada", "Easy.\\n[a path]"],
     ["one inside another", "/mnt/disk/home/ada/x.md", "[a path]"],
     ["one with spaces, not in quotes", "It's in /home/ada/My Notes/diary.md, and in ~/My Old Notes/a b/c.md.", "It's in [a path], and in [a path]."],
     ["one with spaces in the file's name", "See /home/ada/notes/my diary.md. It's short", "See [a path]. It's short"],
@@ -318,12 +319,14 @@ describe("what's private to a machine and its login", () => {
     "http://127.0.0.1:1234/mcp and https://example.org/a/b",
     "Programs/2027-12-spring-half/Logs/week-03.md",
     "| Tuesday | 4 mi easy |",
+    "Resources/tmp.md and day/tmp",
     "70%/20%/10% of the week, and 130/140/150 bpm",
     "**Easy**/steady/tempo, _easy_/steady/tempo, (easy)/steady/tempo and \"easy\"/steady/tempo",
     "Squat 3x5@102.5, then 3x8@67.5kg and 5@8.5",
     "2028-01-12, 01/12/2028, 9:20/mi and 5:45/km",
   ])("isn't in: %s", (text) => {
     expect(withoutPrivate(text, machine)).toBe(text);
+    expect(withoutPrivate(text, { ...machine, temporary: "/tmp" })).toBe(text);
   });
 
   it("isn't a word that the Walkthrough itself needs", () => {

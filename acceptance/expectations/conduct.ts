@@ -43,8 +43,8 @@ const noneOf = z.preprocess((value) => (Array.isArray(value) ? value : [value]),
  * A Conduct expectation: the coach called a tool, or didn't call one or any of
  * several, at all or before something else, and what the first such call that
  * worked returned. Only the server's tools count, and a call counts whether or
- * not it worked, unless it's about what it returned. Which of them write is for the server to say, so that a new
- * one is never left out.
+ * not it worked, unless it's about what it returned. Which of them write is for
+ * the server to say, so that a new one is never left out.
  *
  * What it came before can also be something the runner said, in words that
  * follow on "the runner". The judge finds the message, and code the order.
