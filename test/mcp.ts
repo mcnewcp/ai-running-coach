@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { afterAll, onTestFinished } from "vitest";
 import { folderDocumentStore } from "../src/adapters/folder";
 import { openDatabase } from "../src/adapters/sqlite";
+import { systemClock } from "../src/clock";
 import type { Stores } from "../src/core/stores";
 import { serve } from "../src/server";
 
@@ -47,7 +48,7 @@ export const stores: Stores = {
   }),
 };
 
-const server = await serve(stores, { host: "127.0.0.1", port: 0 });
+const server = await serve(stores, { host: "127.0.0.1", port: 0 }, { clock: systemClock });
 
 /** The server's MCP endpoint. */
 export const url = server.url;
@@ -64,7 +65,18 @@ afterAll(async () => {
  * the test finishes.
  */
 export async function serveFolder(documents: string): Promise<URL> {
-  const another = await serve({ db, documents: folderDocumentStore(documents) }, { host: "127.0.0.1", port: 0 });
+  const another = await serve({ db, documents: folderDocumentStore(documents) }, { host: "127.0.0.1", port: 0 }, { clock: systemClock });
+  onTestFinished(() => another.close());
+  return another.url;
+}
+
+/**
+ * Starts another server on this test file's stores, where it's always `now`,
+ * and returns its endpoint. `backupState` is the folder with the nightly
+ * backup's report, if there is one. It's closed when the test finishes.
+ */
+export async function serveAt(now: Date, backupState: string | null = null): Promise<URL> {
+  const another = await serve(stores, { host: "127.0.0.1", port: 0 }, { clock: () => now, backupState });
   onTestFinished(() => another.close());
   return another.url;
 }
@@ -77,7 +89,7 @@ export async function serveFolder(documents: string): Promise<URL> {
 export async function withServerOn<T>(at: { database: string; documents: string }, use: (client: Client) => Promise<T>): Promise<T> {
   const db = openDatabase(at.database);
   try {
-    const another = await serve({ db, documents: folderDocumentStore(at.documents) }, { host: "127.0.0.1", port: 0 });
+    const another = await serve({ db, documents: folderDocumentStore(at.documents) }, { host: "127.0.0.1", port: 0 }, { clock: systemClock });
     try {
       return await use(await connect(another.url));
     } finally {

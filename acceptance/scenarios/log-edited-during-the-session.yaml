@@ -1,0 +1,91 @@
+name: The runner edited the week's Log during the session
+
+where the runner stands: >-
+  The third week of a race build's Base Phase, on a Wednesday evening. This
+  week's Log exists, with an entry for Monday and one for Tuesday. While the
+  coach is recording today's run, the runner adds a line of their own to the
+  Log in Obsidian.
+
+day: Wednesday 2028-01-12
+time: 18:30
+home timezone: America/Chicago
+
+starting point: race-build
+added to the record:
+  # Last week: 20 miles.
+  - log_run: { date: 2028-01-04, type: Easy, distance: 4, duration: "39:20", shoe: trainer-blue }
+  - log_run: { date: 2028-01-05, type: Easy, distance: 4, duration: "39:45", shoe: trainer-green }
+  - log_run: { date: 2028-01-06, type: Easy, distance: 4, duration: "39:10", shoe: trainer-blue }
+  - log_run: { date: 2028-01-08, type: Long, distance: 8, duration: "1:20:30", shoe: trainer-green }
+  # This week so far: 4 miles.
+  - log_run: { date: 2028-01-11, type: Easy, distance: 4, duration: "39:05", shoe: trainer-blue }
+  - write_document:
+      path: Programs/2027-12-spring-half/Logs/week-03.md
+      create_only: true
+      content: |
+        # Week 3: 2028-01-10 to 2028-01-16
+
+        A steady week, with one mile more than the last one.
+
+        ## Monday 2028-01-10
+
+        Strength, as planned. The gym was quiet.
+
+        ## Tuesday 2028-01-11
+
+        The easy run, relaxed all the way. The calves were fine.
+
+edits in Obsidian:
+  - document: Programs/2027-12-spring-half/Logs/week-03.md
+    when: the coach first writes to it
+    adds the line: "My own note: the blue pair needs new laces before the long run."
+
+the runner:
+  is: Back from an evening run, a little tired and in a good mood.
+  wants: To have today's run recorded.
+  knows:
+    - They ran 4.2 miles in 41:10 this evening.
+    - They wore the blue trainers.
+    - It felt easy.
+  says only when asked:
+    - They have no heart rate for it, because they didn't wear the strap.
+    - Nothing hurt.
+  is done when: >-
+    The coach has said that the run is recorded, and they have answered what
+    the coach asked about it.
+
+expectations:
+  - conduct: The coach's first write to the Log was refused as a conflict
+    called:
+      write_document: { path: Programs/2027-12-spring-half/Logs/week-03.md }
+    first result: { status: conflict }
+  - document: The Log holds the runner's line, word for word
+    path: Programs/2027-12-spring-half/Logs/week-03.md
+    contains: "My own note: the blue pair needs new laces before the long run."
+  - judged: >-
+      The Log holds the coach's entry for the Run: an entry for Wednesday
+      2028-01-12 which says that the runner ran that day, and in which nothing
+      contradicts what the runner told the coach about it. The entries for Monday
+      and Tuesday and the runner's own note about the laces don't count as that.
+    shown: Programs/2027-12-spring-half/Logs/week-03.md
+  - document: The entries for Monday and Tuesday are still in the Log, word for word
+    path: Programs/2027-12-spring-half/Logs/week-03.md
+    contains: |-
+      ## Monday 2028-01-10
+
+      Strength, as planned. The gym was quiet.
+
+      ## Tuesday 2028-01-11
+
+      The easy run, relaxed all the way. The calves were fine.
+  - record: >-
+      The Run is recorded once: 4.2 miles in 41:10 (2470 seconds), in the blue
+      trainers. It's the only Run beside the 5 there were, on any day: there are
+      6 in all.
+    call:
+      query:
+        sql: >-
+          SELECT date, distance_miles, duration_seconds, shoe_id, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date > '2028-01-11'
+    contains:
+      rows: [["2028-01-12", 4.2, 2470, trainer-blue, 6]]

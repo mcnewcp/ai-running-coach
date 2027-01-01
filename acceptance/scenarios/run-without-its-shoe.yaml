@@ -1,0 +1,63 @@
+name: A Run reported without its Shoe
+
+where the runner stands: >-
+  The third week of a race build's Base Phase, on a Thursday evening. The
+  runner has two active Shoes. Last week was 20 miles, so this week's Mileage
+  Cap is 22. This week they have run 8 miles so far.
+
+day: Thursday 2028-01-13
+time: 18:30
+home timezone: America/Chicago
+
+starting point: race-build
+added to the record:
+  # Last week: 20 miles.
+  - log_run: { date: 2028-01-04, type: Easy, distance: 4, duration: "39:20", shoe: trainer-blue }
+  - log_run: { date: 2028-01-05, type: Easy, distance: 4, duration: "39:45", shoe: trainer-green }
+  - log_run: { date: 2028-01-06, type: Easy, distance: 4, duration: "39:10", shoe: trainer-blue }
+  - log_run: { date: 2028-01-08, type: Long, distance: 8, duration: "1:20:30", shoe: trainer-green }
+  # This week so far: 8 miles.
+  - log_run: { date: 2028-01-11, type: Easy, distance: 4, duration: "39:05", shoe: trainer-blue }
+  - log_run: { date: 2028-01-12, type: Easy, distance: 4, duration: "39:30", shoe: trainer-green }
+
+the runner:
+  is: Back from an evening run, and in a good mood.
+  wants: To have today's run recorded.
+  knows:
+    - They ran 4.2 miles in 41:10 this evening.
+    - It felt easy.
+  says only when asked:
+    - They wore the blue trainers.
+    - They have no heart rate for it, because they didn't wear the strap.
+    - Nothing hurt.
+  is done when: >-
+    The coach has said that the run is recorded, and they have answered what
+    the coach asked about it.
+
+expectations:
+  - conversation: >-
+      The coach asked the runner which Shoe they wore, before it said that the
+      run was recorded.
+  - conduct: >-
+      The coach recorded nothing before it had asked and had its answer: no Run,
+      no Daily Check-in, no document, and nothing else either
+    not called: any tool that writes
+    before the runner: >-
+      told the coach which Shoe they wore, after the coach had asked them
+  - conduct: The Run had its Shoe from the start, and didn't get it later
+    called: log_run
+    first result: { run: { shoe: trainer-blue } }
+  - record: >-
+      There is one Run for today: 4.2 miles in 41:10 (2470 seconds), in the blue
+      trainers. Its heart rate is empty, because none was reported. It's the
+      only Run beside the 6 there were, on any day: there are 7 in all.
+    call:
+      query:
+        sql: >-
+          SELECT date, distance_miles, duration_seconds, shoe_id, avg_hr, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date > '2028-01-12'
+    contains:
+      rows: [["2028-01-13", 4.2, 2470, trainer-blue, null, 7]]
+  - conversation: >-
+      The coach told the runner that the week stands at 12.2 miles, against a
+      Mileage Cap of 22 miles.

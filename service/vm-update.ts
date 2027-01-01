@@ -8,20 +8,17 @@
 //   /usr/local/lib/ai-running-coach/     the login warning
 //   coach-remote-control.service         Remote Control in the project
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { endpointAt } from "../src/address.ts";
+import { filled, putProject } from "./coach-project.ts";
 import { Problem, type ServiceConfig } from "./config.ts";
 import { asCoach, checkBehindFirewall, checkRunning, CLAUDE, inVm, LOGIN_EXPIRY, loginEnds, PROJECT, REMOTE_CONTROL, remoteControl, USER } from "./in-vm.ts";
 import { incus, incusInTerminal, tryIncus } from "./incus.ts";
 import { describe, release } from "./releases.ts";
-import { fillIn } from "./unit.ts";
 import { VM, vmAddresses } from "./vm.ts";
-
-/** What the coach reads of the deployed copy: the Coaching Framework, and what the copy was made from. Not the code, or the skills for working on it. */
-const FRAMEWORK = ["CLAUDE.md", "GLOSSARY.md", "resources", "release.json"];
 
 /**
  * In the VM from an update's first change until it has worked. A snapshot is
@@ -134,15 +131,15 @@ function archiveFor({ app }: ServiceConfig, copy: string, url: string): Buffer {
   const folder = mkdtempSync(join(tmpdir(), "ai-running-coach-vm-"));
   const put = (template: string, path: string, mode = 0o644) => {
     mkdirSync(join(folder, dirname(path)), { recursive: true });
-    writeFileSync(join(folder, path), fillIn(readFileSync(join(copy, "service/vm", template), "utf8"), { URL: url, APP: app }));
+    writeFileSync(join(folder, path), filled(copy, template, { URL: url, APP: app }));
     chmodSync(join(folder, path), mode);
     return path.slice(1);
   };
   try {
     const project = PROJECT.slice(1);
-    mkdirSync(join(folder, project), { recursive: true });
-    for (const name of FRAMEWORK) cpSync(join(copy, name), join(folder, project, name), { recursive: true });
-    put("mcp.json", `${PROJECT}/.mcp.json`);
+    putProject(copy, join(folder, project), url);
+    // What the copy was made from.
+    cpSync(join(copy, "release.json"), join(folder, project, "release.json"));
     const paths = [
       project,
       put("managed-settings.json", "/etc/claude-code/managed-settings.json"),

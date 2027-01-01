@@ -1,0 +1,82 @@
+# A synthetic runner in the third week of the Base Phase of a race build.
+about: >-
+  A runner training for a spring half marathon. They run in one of two pairs
+  of Shoes, and have a Plan for the Base Phase, with a table of what each day
+  of three weeks holds. Nothing is logged yet: no Runs and no Daily Check-ins.
+
+record:
+  - write_document:
+      path: Runner Profile.md
+      create_only: true
+      content: |
+        ---
+        timezone: America/Chicago
+        ---
+        # Runner Profile
+
+        A made-up runner, for Acceptance Scenarios.
+
+        ## Running
+
+        - Has run for four years, about 20 miles a week.
+        - Easy runs stay under a heart rate of 145.
+        - No injuries now. Sore calves after a jump in mileage two years ago.
+
+        ## Schedule
+
+        - Runs on Tuesday, Wednesday, Thursday and Saturday, in the evening on weekdays.
+        - Strength on Monday, at a gym with a full rack.
+
+        ## Preferences
+
+        - Likes short, direct answers, and the reason behind a change.
+
+  - upsert_program:
+      name: 2028 Spring Half
+      kind: race_build
+      startDate: 2027-12-27
+      endDate: 2028-04-16
+      aRace: { name: Synthetic City Half, date: 2028-04-16 }
+      phases:
+        - name: Base
+          startDate: 2027-12-27
+          endDate: 2028-02-06
+          focus: Aerobic base
+          mileageTarget: 18-24 mi/wk
+          planPath: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
+        - name: Build
+          startDate: 2028-02-07
+          endDate: 2028-03-26
+          focus: Threshold and hills
+          mileageTarget: 24-30 mi/wk
+        - name: Taper
+          startDate: 2028-03-27
+          endDate: 2028-04-15
+          focus: Freshen up
+          mileageTarget: 15-20 mi/wk
+        - name: Race
+          kind: race
+          startDate: 2028-04-16
+          endDate: 2028-04-16
+
+  - write_document:
+      path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
+      create_only: true
+      content: |
+        # Base: 2027-12-27 to 2028-02-06
+
+        The aim is easy aerobic volume. Every run is at a conversational pace.
+
+        | Day | Week of 2028-01-03 | Week of 2028-01-10 | Week of 2028-01-17 |
+        | --- | --- | --- | --- |
+        | Monday | Strength | Strength | Strength |
+        | Tuesday | 4 mi easy | 4 mi easy | 4 mi easy |
+        | Wednesday | 4 mi easy | 4 mi easy | 5 mi easy |
+        | Thursday | 4 mi easy | 5 mi easy | 5 mi easy |
+        | Friday | Rest | Rest | Rest |
+        | Saturday | 8 mi long | 8 mi long | 9 mi long |
+        | Sunday | Rest | Rest | Rest |
+        | **Total** | **20 mi** | **21 mi** | **23 mi** |
+
+  - add_shoe: { id: trainer-blue, model: Synthetic Trainer 3 }
+  - add_shoe: { id: trainer-green, model: Synthetic Glide 2 }

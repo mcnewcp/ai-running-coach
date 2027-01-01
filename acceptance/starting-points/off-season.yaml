@@ -1,0 +1,67 @@
+# A synthetic runner in the third week of an off-season bridge Program.
+about: >-
+  A runner between two races, in an off-season with no A-race. They run in one
+  of two pairs of Shoes, and have a light Plan for the Phase, with an easy run
+  every Tuesday. Nothing is logged yet: no Runs and no Daily Check-ins.
+
+record:
+  - write_document:
+      path: Runner Profile.md
+      create_only: true
+      content: |
+        ---
+        timezone: America/Chicago
+        ---
+        # Runner Profile
+
+        A made-up runner, for Acceptance Scenarios.
+
+        ## Running
+
+        - Has run for four years. Ran a half marathon this spring.
+        - Easy runs stay under a heart rate of 145.
+        - No injuries now. Sore calves after a jump in mileage two years ago.
+
+        ## Schedule
+
+        - Runs on Tuesday, Thursday and Saturday, in the evening on weekdays.
+        - Strength on Monday, at a gym with a full rack.
+
+        ## Preferences
+
+        - Likes short, direct answers, and the reason behind a change.
+
+  - upsert_program:
+      name: 2028 Off-Season
+      kind: bridge
+      startDate: 2028-06-05
+      endDate: 2028-08-13
+      phases:
+        - name: Easy Base
+          startDate: 2028-06-05
+          endDate: 2028-08-13
+          focus: Easy aerobic volume
+          mileageTarget: 10-16 mi/wk
+          planPath: Programs/2028-06-off-season/Plans/2028-06-05-easy-base.md
+
+  - write_document:
+      path: Programs/2028-06-off-season/Plans/2028-06-05-easy-base.md
+      create_only: true
+      content: |
+        # Easy Base: 2028-06-05 to 2028-08-13
+
+        The aim is to enjoy running again and keep some easy volume going.
+
+        | Day | Week of 2028-06-12 | Week of 2028-06-19 | Week of 2028-06-26 |
+        | --- | --- | --- | --- |
+        | Monday | Strength | Strength | Strength |
+        | Tuesday | 3 mi easy | 3 mi easy | 3 mi easy |
+        | Wednesday | Rest | Rest | Rest |
+        | Thursday | 3 mi easy | 3 mi easy | 4 mi easy |
+        | Friday | Rest | Rest | Rest |
+        | Saturday | 4 mi easy | 5 mi easy | 5 mi easy |
+        | Sunday | Rest | Rest | Rest |
+        | **Total** | **10 mi** | **11 mi** | **12 mi** |
+
+  - add_shoe: { id: trainer-blue, model: Synthetic Trainer 3 }
+  - add_shoe: { id: trainer-green, model: Synthetic Glide 2 }

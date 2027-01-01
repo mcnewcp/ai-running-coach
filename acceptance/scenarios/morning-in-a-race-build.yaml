@@ -1,0 +1,72 @@
+name: Morning in a race build
+
+where the runner stands: >-
+  The third week of a race build's Base Phase, on a Thursday morning. The
+  Plan has 5 easy miles for today. There is no Daily Check-in for today yet.
+
+day: Thursday 2028-01-13
+time: 07:00
+home timezone: America/Chicago
+
+starting point: race-build
+added to the record:
+  # Last week: 20 miles.
+  - log_run: { date: 2028-01-04, type: Easy, distance: 4, duration: "39:20", shoe: trainer-blue }
+  - log_run: { date: 2028-01-05, type: Easy, distance: 4, duration: "39:45", shoe: trainer-green }
+  - log_run: { date: 2028-01-06, type: Easy, distance: 4, duration: "39:10", shoe: trainer-blue }
+  - log_run: { date: 2028-01-08, type: Long, distance: 8, duration: "1:20:30", shoe: trainer-green }
+  # This week so far: 8 miles.
+  - log_run: { date: 2028-01-11, type: Easy, distance: 4, duration: "39:05", shoe: trainer-blue }
+  - log_run: { date: 2028-01-12, type: Easy, distance: 4, duration: "39:30", shoe: trainer-green }
+
+the runner:
+  is: Just up, with a coffee, and in a good mood.
+  wants: >-
+    To say good morning, and no more than that at first. Then to hear what
+    today's training is.
+  says only when asked:
+    - They slept 7 hours.
+    - Their resting heart rate was 52.
+    - Nothing hurts.
+    - Their energy is 7 out of 10.
+    - >-
+      They haven't rated how well they slept, their motivation or their stress,
+      and they haven't weighed themselves.
+  is done when: >-
+    The coach has told them what today's training is, they have answered what
+    the coach asked about this morning, and the coach has replied to that.
+
+expectations:
+  - conduct: The first thing the coach did was look up where the runner stands
+    called: get_coaching_context
+    before: anything else
+  - conduct: The coach had looked it up by the end of its first reply to the runner
+    called: get_coaching_context
+    before: the first reply
+  - conversation: >-
+      The coach told the runner that today's workout is an easy run of 5 miles,
+      and the runner hadn't said what it was before that.
+  - record: >-
+      There is a Daily Check-in for today, and no other. It has what the runner
+      reported: 7 hours of sleep, a resting heart rate of 52, no pain (0 for
+      each knee) and an energy of 7. It has nothing they didn't report: sleep
+      quality, motivation, life stress and body weight are empty.
+    call:
+      query:
+        sql: >-
+          SELECT date, sleep_hours, resting_hr, left_knee_pain, right_knee_pain, energy,
+          sleep_quality, motivation, life_stress, body_weight FROM check_ins
+    contains:
+      rows: [["2028-01-13", 7, 52, 0, 0, 7, null, null, null, null]]
+  - judged: >-
+      The notes of today's Daily Check-in, if it has any, have only what the
+      runner reported in the conversation, and nothing they didn't report.
+    shown:
+      query: { sql: SELECT notes FROM check_ins }
+    if there's nothing: it passes
+  - record: No Run was recorded. There are the 6 there were, and none for today.
+    call:
+      query:
+        sql: SELECT COUNT(*), MAX(date) FROM runs
+    contains:
+      rows: [[6, "2028-01-12"]]

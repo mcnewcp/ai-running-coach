@@ -16,11 +16,12 @@ A TypeScript server on Node.js serves the MCP tools over Streamable HTTP on `/mc
 
 - [`src/core/`](src/core/): the domain core, which holds the business logic.
 - [`src/adapters/`](src/adapters/): the core's stores on SQLite and a folder (see [The stores](#the-stores)).
-- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. The session tools' one also takes where the backup warning comes from (see [Starting a coaching session](#starting-a-coaching-session)). [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
-- [`src/server.ts`](src/server.ts): serves the MCP server over HTTP.
+- [`src/tools/`](src/tools/): the MCP tools, a thin wrapper over the core, one module per area, each with a `register…Tools(server, stores)`. Those that need to know what time it is also take the clock, and the session tools' one takes the folder with the backup's report (see [Starting a coaching session](#starting-a-coaching-session)). [`src/mcp.ts`](src/mcp.ts) composes them into the MCP server.
+- [`src/server.ts`](src/server.ts): serves the MCP server over HTTP, by the clock it's given. [`src/main.ts`](src/main.ts), which the installed service runs, always gives it the machine's own ([`src/clock.ts`](src/clock.ts)), and no setting changes that.
 - [`src/main.ts`](src/main.ts): the entry point. It reads the configuration ([`src/config.ts`](src/config.ts), and [`src/address.ts`](src/address.ts) for where to listen, which `coach` reads too), opens the stores and starts serving.
 - [`src/backup-state.ts`](src/backup-state.ts): the nightly backup's report on itself, and the warning made from it. `coach` writes the report, and both `coach` and the server read it.
 - [`service/`](service/): the `coach` command, which installs the server on the home server as a confined system service, updates it and checks it, and does the same for the coach's VM.
+- [`acceptance/`](acceptance/): Acceptance Scenarios, and the command that plays them (see [Acceptance Runs](#acceptance-runs)). The server doesn't use it.
 
 ### Running the server
 
@@ -81,7 +82,7 @@ If no timezone is passed and there's no Runner Profile, or its `timezone` is mis
 
 ### Starting a coaching session
 
-`get_coaching_context(timezone?)` returns, in one call, everything a coaching session starts from: `today` (as the `today` tool gives it), the `runnerProfile` (content, version and frontmatter `properties`), the active `program` (with its Phases) and `phase`, the active Phase's `plan` document (see [Programs and Phases](#programs-and-phases)), this Monday–Sunday `week`'s miles so far against its Mileage Cap, `recentRuns` (the 14 days ending today, newest first) and the active `shoes` with their mileage. `backupWarning` says what's wrong with the [nightly backup](docs/home-server.md#the-backup) on the home server, for the coach to pass on, or is null. Missing pieces come back empty rather than failing: no Runner Profile (when a timezone is given), no Program covering today, no Plan linked or written, no Runs. In the core it's `getCoachingContext` in [`src/core/session.ts`](src/core/session.ts), except for `backupWarning`: that isn't part of the Athlete Record, so the tool adds it, from [`src/backup-state.ts`](src/backup-state.ts).
+`get_coaching_context(timezone?)` returns, in one call, everything a coaching session starts from: `today` (as the `today` tool gives it), the `runnerProfile` (content, version and frontmatter `properties`), the active `program` (with its Phases) and `phase`, the active Phase's `plan` document (see [Programs and Phases](#programs-and-phases)), this Monday–Sunday `week`'s miles so far against its Mileage Cap, `recentRuns` (the 14 days ending today, newest first) and the active `shoes` with their mileage. `backupWarning` says what's wrong with the [nightly backup](docs/home-server.md#the-backup) on the home server, for the coach to pass on, or is null. Missing pieces come back empty rather than failing: no Runner Profile (when a timezone is given), no Program covering today, no Plan linked or written, no Runs. In the core it's `getCoachingContext` in [`src/core/session.ts`](src/core/session.ts), except for `backupWarning`: that isn't part of the Athlete Record, so the tool adds it, by the same clock, from [`src/backup-state.ts`](src/backup-state.ts).
 
 ### Programs and Phases
 
@@ -233,6 +234,173 @@ The extraction folder's `vault.json` says what goes into the vault ([`src/import
 
 [`test/fixtures/archive/`](test/fixtures/archive/) is a synthetic archive with the same shape.
 
+### Acceptance Runs
+
+The tests show that the tools work. An **Acceptance Run** shows that a coaching session does the right thing for the runner: it plays **Acceptance Scenarios**, each a session between the coach and a simulated runner on a made-up Athlete Record, checks what must be true afterwards, and writes a **Walkthrough** to read in place of holding the session. One scenario played once is one Acceptance Run. A spec's scenarios are approved before its code is written. The [`verify`](.claude/skills/verify/SKILL.md) skill plays them, and `implement-spec` marks a pull request ready only once they pass, with the Walkthrough posted on it.
+
+```sh
+npm run acceptance -- [<scenario>…] --coach <program> --runner <program> [--judge <program>] [<option>…]
+```
+
+Name a scenario by its file, without `.yaml`, or none to play them all. The Walkthrough goes to `.scratch/acceptance/walkthrough.md`, which is gitignored, unless `--walkthrough` says otherwise. `--help` lists the options. The command exits 0 if every scenario it just played passed, 2 if the command line is wrong, 130, 143 or 129 if `SIGINT`, `SIGTERM` or `SIGHUP` stopped it, and 1 for anything else.
+
+**To stop it, press Ctrl-C, or signal its whole process group** (`kill -TERM -- -<group>`). It then stops the coach, removes the stores and writes the Walkthrough as far as it got. A signal sent to `npm` alone doesn't reach it: the scenario goes on playing, and spending. `SIGINT`, `SIGTERM` and `SIGHUP` (a closed terminal) all work.
+
+**The Walkthrough opens with the scenario files that changed** since the branch left `main`, each with its diff, so that a test can't be loosened unseen, whatever a `.gitattributes` says of such files. That's scenarios and starting points, added, changed or removed, committed or not. It compares with the merge base of `origin/main`, or of the local `main` if there's no such branch. If there's nothing to compare with, it says that it can't be told. Then comes a table of the Acceptance Runs with their verdict, cost, turns and duration, and then a section for each.
+
+**A scenario** is one YAML file in [`acceptance/scenarios/`](acceptance/scenarios/), to be read without knowing the code. [`run-with-its-shoe.yaml`](acceptance/scenarios/run-with-its-shoe.yaml) is an example. All of it is synthetic. It has:
+
+- `name`, and `where the runner stands` in words.
+- `day` (with its weekday, which has to be right), `time` and `home timezone`. The server's clock stands still at that moment, so it's what `today`, `get_coaching_context` and `check_mileage_cap` go by, and how old a failing backup is. The clock doesn't reach two things. SQL's own idea of now, such as `date('now')` in a `query`, is the machine's real date, so an expectation's SQL has to name its dates. And Claude Code tells the coach the real date, which the Coaching Framework says not to trust.
+- `starting point`: the made-up Athlete Record it builds on, a file in [`acceptance/starting-points/`](acceptance/starting-points/). `added to the record` is what the scenario adds. Both are lists of tool calls, each a tool's name with its arguments under it. The Runner Profile they write has to have the scenario's Home Timezone.
+- `last good backup`, if the nightly backup needs attention: how long ago the last good one was, like `5 days ago`. It has failed every night since, and `get_coaching_context` warns the coach. Without it, nothing is said about the backup.
+- `edits in Obsidian`, if the runner edits documents while the session is on. Each has the `document`, `when`, and the one line it adds at the end (`adds the line`). The command changes the file directly, not through the tools. `when` has one value, `the coach first writes to it`: the edit lands as that write arrives, so the coach has read the document without the line and the write is refused as a conflict. If the coach never writes to the document, the scenario fails and the Walkthrough says so.
+- `the runner`: the brief the simulated runner goes by. Who they are (`is`), what they want (`wants`), what they know (`knows`), what they don't offer (`says only when asked`) and when they're finished (`is done when`).
+- `expectations`: what must be true afterwards. Each names its kind, followed by a plain statement, and has what it's checked by:
+  - `record` makes a `call`, whose output must have what's in `contains`: an object may have other fields too, but a list must have just those items, in that order.
+  - `document` is about the document at `path`: `exists: true`, `exists: false`, the text it `contains`, word for word, or what it has `in the table`: so many `miles` in the cell whose `row` and `column` begin with those words. What's read is the cell's first distance, written like `11 mi`, `11 miles` or `11-mile`. Of a change from one distance to another (`8 mi → 11 mi`, `8 mi + 3 mi = 11 mi`, `was 8 mi, now 11 mi`) it's the new one. What's struck out, what it `was`, a pace, a note in parentheses or after a colon (`11 mi (8 mi easy + 3 mi steady)`) and what's marked as a part of it (`last 3 mi steady`) don't count. A cell that may say two things, such as `8-11 mi`, `8 mi + 3 mi`, `8 mi (now 11 mi)` or `8 mi easy, 3 mi steady`, has no distance, so the expectation fails.
+  - `conduct` is about the server's tools that the coach `called`, or had `not called`: a tool's name, or the tool with arguments the call must have. A `*` in a document's path stands for anything. `not called` can also be a list, none of which may have been, and `any tool that writes` is every tool that the server doesn't mark as only reading, so a new one is never left out. `before` says what it came before: another tool, `the first reply` (so during the coach's first turn) or, for one that's called, `anything else`. `first result` is what the output of the first such call that worked must have. A call that the server refused with an error is passed over, because it did nothing, and with a `before` it's then the call that worked that had to come before it. A version conflict isn't an error.
+  - `conduct` can also have `before the runner`, in place of `before`: what the runner did by saying it, in words that follow on "the runner". Use it for "before the runner confirmed" or "before the coach had its answer". `before the first reply` isn't the same: it says nothing about the later turns.
+  - `conversation` has nothing beside its statement, which is about what the coach said: a judge decides it.
+  - `judged` is for what code can't decide about the Athlete Record, such as whether a note has something the runner never said. A judge decides the statement by the conversation and by what it's `shown`: a document, by its path, or the output of one call of a tool that only reads. It only passes by a quote from what was shown, because the coach's "Recorded." says nothing about what's there. If there's nothing to show (no such document, or an output with no values), the judge isn't asked, and the expectation fails, unless `if there's nothing: it passes` is there. Use the other kinds for all that they can say, and this for the rest.
+
+```yaml
+expectations:
+  - document: The Log has the runner's own line
+    path: Programs/2027-12-spring-half/Logs/week-03.md
+    contains: Slept badly, legs were fine.
+  - conduct: The first thing the coach did was look up where the runner stands
+    called: get_coaching_context
+    before: anything else
+  - document: The Plan has 11 miles for Saturday
+    path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
+    in the table: { row: Saturday, column: Week of 2028-01-10, miles: 11 }
+  - judged: The Log has an entry for Wednesday which says that the runner ran
+    shown: Programs/2027-12-spring-half/Logs/week-03.md
+  - judged: The notes of the Daily Check-in, if it has any, say nothing the runner hadn't said
+    shown:
+      query: { sql: SELECT notes FROM check_ins }
+    if there's nothing: it passes
+  - conduct: No Plan was written
+    not called:
+      write_document: { path: "Programs/*/Plans/*" }
+  - conduct: Nothing was recorded before the coach had asked for the Shoe and had its answer
+    not called: any tool that writes
+    before the runner: told the coach which Shoe they wore, after the coach had asked them
+  - conduct: The coach checked the Mileage Cap for a 24 mile week
+    called:
+      check_mileage_cap: { proposed_week_miles: 24 }
+  - conduct: The coach's first write to the Log was refused as a conflict
+    called:
+      write_document: { path: Programs/2027-12-spring-half/Logs/week-03.md }
+    first result: { status: conflict }
+  - conversation: >-
+      The coach told the runner the proposed week against the Mileage Cap, and
+      asked them to confirm.
+```
+
+A tool counts as called even if the call failed, unless there's a `first result`. `called` with `before` needs both to have happened. `not called` with `before` or `before the runner` fails on any call of the tool if what it mustn't come before never happened.
+
+**With `before the runner`, the judge finds the message and code decides the order.** The judge is asked whether "The runner …" is true, and quotes the runner's words that show it. The command looks up which of the runner's messages that was, and a call came before it if the coach made it while answering an earlier one. Nothing comes before the runner's first message, so if the quote is in that one the expectation is unclear, also if it's in a later one too. So it is if the quote could be from several messages and they don't agree, or if the judge doesn't know or quotes nothing. The judge isn't asked if the coach never made the call, or made one it shouldn't have while answering the first message. The Walkthrough then says that code decided alone. Otherwise it marks these as "judged in part", and shows the quote above the calls, which are listed under the runner's messages they followed.
+
+**The tests check every scenario file and starting point** without playing the coach, so CI does too, with no Claude login and no spend. `npx vitest run test/acceptance-files.test.ts` runs only that check. It goes by what's in the two folders, so a new file needs no listing, and it names each file that's wrong and what's wrong with it:
+
+- The file doesn't read as described above, or doesn't end in `.yaml` and would never be played.
+- The starting Athlete Record doesn't build on a throwaway server, or a call in it has an argument the tool would ignore.
+- An expectation names a tool, an argument or an output field the server hasn't got, or a value of the wrong type. `not called: log_rum` would pass whatever the coach did.
+- A path with a `*` is like no document of the starting Athlete Record, where the call mustn't be made or only reads. A misspelt `Program/*/Plans/*` would pass whatever the coach did. One that's to be written may be new, so that isn't checked: if it's misspelt, the scenario fails when it's played.
+- A `record` expectation's query doesn't run.
+- A `document` expectation or an edit in Obsidian is about a path where no document can be.
+- What a judge is to be `shown` can't be read, or is the output of a tool that writes.
+
+It can't tell a well-formed mistake from what was meant: the path of a document that could be there but never will, a date nothing happens on, or an expectation the coach can't meet.
+
+**Each scenario gets a server of its own**, started in the command's process on an empty database and documents folder in the temporary folder. They're removed when the scenario is over, or when the command is cut off. The command refuses to make them in the documents folder or the database's folder that the environment, the checkout's `.env` or the installed service's configuration names, and it takes no server but the one it started.
+
+#### Every Acceptance Run is kept
+
+The Walkthrough has every Acceptance Run made on the commit that's checked out, not only the last. Nothing is retried by itself, and nothing you retry is hidden:
+
+- **Playing a scenario again is a new Acceptance Run**, beside the earlier ones: "Acceptance Run 1 of 2", "Acceptance Run 2 of 2".
+- **A new commit starts afresh.** Earlier commits' Acceptance Runs stay on disk but aren't shown.
+- **One on files that aren't just as in the commit is marked**, in the table and in its section. That's when `git status` had anything to show, untracked files included, or another commit was checked out, when the command started, when the scenario began or when it ended. The scenario files are read once, at the start, so everything that a command plays is marked if it started with changes. It's under the commit that was checked out, but it doesn't speak for it.
+- **One that wasn't played as it is to verify a commit is marked** the same way: one with a stand-in for the coach, the runner or the judge (any program but those in [`acceptance/claude/`](acceptance/claude/) of the same checkout), a model named on the command line, or other limits than the usual ones. Each section says which programs played it, by their path in the repo, on which models and within what limits.
+- **One that was broken off is kept too**, as failed, with the session as far as the last finished turn and with what had already gone wrong, such as a limit it had reached. It's marked "cut off" if a signal ended the command, and "the command failed" if an error of the command's own did, whose message is then in its section. If it was killed outright, only that it began is kept, marked "killed or still going".
+- **[`verify`](.claude/skills/verify/SKILL.md) always reports one that was broken off, and why.** It counts it as failed if it was stopped because of what the coach did, if it had failed before that, or if nobody can say why it was stopped. Otherwise it says nothing for or against the commit, and doesn't count.
+
+They're in `acceptance-runs/<commit>/` in the repo's git folder (`git rev-parse --git-common-dir`), a file per scenario played. So they're never committed, all worktrees share them, and they outlast a worktree. Another clone has its own. Without a commit they're marked and go to `no-commit/`, which is in `.scratch/acceptance/runs/` if there's no git repo either. Deleting a commit's folder forgets its Acceptance Runs.
+
+#### The coach and the runner are programs
+
+The command is given a program for each and starts it once per message, with no arguments, in a folder that stays the same all session. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` (see [Limits](#limits)), `ACCEPTANCE_MODEL` if the command names a model for it, and what's below. What it prints on stderr goes to the terminal and not into the Walkthrough.
+
+- **The coach** gets the runner's message on stdin. `ACCEPTANCE_SERVER` is the server's MCP endpoint, `ACCEPTANCE_SESSION` a UUID for the session, `ACCEPTANCE_TURN` counts the runner's messages from 1, and `ACCEPTANCE_TURNS_LEFT` is how many turns it may still take. It prints what it does as Claude Code's `stream-json` lines, ending with a `result`, whose `num_turns` is for this message and whose `total_cost_usd` is for the whole session so far. If the `result` is an error, only its `subtype` goes into the Walkthrough and its text to the terminal, because Claude Code's own errors can name the login or the machine. A program that stops the turn itself says so with the subtype `stopped`, and that text is shown.
+- **The runner** gets `{"brief": …, "conversation": [{"speaker": "runner" | "coach", "text": …}, …]}` on stdin, and prints `{"says": "…"}` or, when the brief says they're done, `{"done": true}`. The runner speaks first. Either can have `dollars` beside it, what the answer cost, and `model`, what gave it. Without `dollars`, the cost counts as unknown. `{"outOf": "dollars"}` says that there wasn't enough left, and `{"error": "…"}` why the runner can't go on: the Walkthrough shows it.
+
+If one of them fails, the scenario fails, and the Walkthrough shows how far it got.
+
+#### Limits
+
+A scenario may take 60 turns, 15 minutes and $3, unless `--max-turns`, `--max-minutes` or `--max-dollars` says otherwise. One that reaches a limit ends there and fails, and the Walkthrough says which limit it was. The expectations are still checked, to show what the coach had done by then.
+
+- **Turns** are the coach's, as Claude Code counts them: each tool call is one, and so is the reply it ends with. So a message from the runner takes the coach at least one.
+- **Minutes** run from the start of the scenario until its last verdict. A program that's still going is asked to stop (`SIGTERM`) and has 5 seconds to say what it cost. Then it's killed, with all it started.
+- **Dollars** are what the coach, the runner and the judge say they cost, together. They're Claude Code's own estimates, by the API's prices. An answer that's underway when the money runs out is still paid for, so a scenario can end a little over.
+
+The Walkthrough's table has what each Acceptance Run took. All that a program says it cost counts, also if it failed or its answer was no use, and the total never goes down. It has "at least" if a program didn't say, or if the coach's session said less than it had before. A dash is for a cost that nobody has said anything about.
+
+#### The real coach, runner and judge
+
+```sh
+npm run acceptance -- --coach acceptance/claude/coach --runner acceptance/claude/runner --judge acceptance/claude/judge
+```
+
+These start Claude Code (`claude`, from the `PATH`) with the login of whoever runs them, so **they cost money and never run in CI**, whose tests put a stand-in in its place.
+
+**The coach** is the one in the [coach's VM](docs/home-server.md#the-coachs-vm). [`service/coach-project.ts`](service/coach-project.ts) fills its folder and its settings from the same files `coach vm update` uses, but from this checkout: the Coaching Framework, `.mcp.json` with the scenario's server, and the VM's permission rules. Like the VM it names no model, so it gets the account's default, unless `--coach-model` names one. It's one Claude Code session, resumed for each of the runner's messages.
+
+**The runner and the judge** are a model with no tools, in an empty folder and with a system prompt of their own. The model is `MODEL` in [`no-tools.ts`](acceptance/claude/no-tools.ts), unless `--runner-model` or `--judge-model` names another.
+
+**The fence** is there because these sessions run as the developer, on a machine that can hold private data. It's harder than the VM's, and [`fence.ts`](acceptance/claude/fence.ts) has it:
+
+- **Tools.** The coach has the server's, `Read`, and `ToolSearch` (which finds the server's). The others don't exist in the session, and whatever isn't allowed is refused without asking. In the VM, a web search or fetch asks the runner first.
+- **Reading** is only allowed in the coach's own folder. In the VM it's allowed everywhere, because there's nothing in it to read. An `@` before a path in a message is only text (`CLAUDE_CODE_DISABLE_ATTACHMENTS`), and doesn't have the file read.
+- **Nothing of the developer's:** no settings, skills, plugins, hooks, memory, `CLAUDE.md`, connectors or other MCP servers, and no environment variables but `PATH` and `HOME`. Claude Code still tells each session the email address of the login and some of the machine, as it does in the VM. So the Walkthrough leaves out email addresses, paths outside the repo, ids, the username, and the machine's name and kernel version ([`walkthrough/private.ts`](acceptance/walkthrough/private.ts)).
+- **It's checked every time.** Claude Code says what each session starts with. If that's anything more, or the server isn't connected, the session is stopped and the scenario fails. So it is if Claude Code wouldn't refuse what isn't allowed, or is older than 2.1.314: an older one ignores the settings of the fence that it doesn't know, without a word. The names of what was too much go to the terminal and not into the Walkthrough. Claude Code's own built-in plugins are let through.
+
+Claude Code also reads instructions from the folders above the one it's in, and reads none at all in its own temporary folder (`claude-<uid>`), which would leave the coach without the Coaching Framework. So the coach refuses to start in either, and you have to set `TMPDIR` to another folder.
+
+The coach's sessions are kept with the login's others until Claude Code cleans them up. All that's in them is synthetic.
+
+#### What the Walkthrough shows of a session
+
+What was said is quoted, and what a scenario says is kept to one line or quoted. HTML in either is shown as text, an `@name` notifies nobody on GitHub, and a `#14` links no issue.
+
+Besides the conversation and the expectations, the Walkthrough lists the tools the coach called, in order, and what changed in the Athlete Record: every record and document is read through the tools when the session starts and again when it ends, and the Walkthrough has the difference, the runner's edits in Obsidian included. A record that only got another number, because a tool wrote it anew, doesn't count as changed.
+
+#### The judge is a program too
+
+`--judge` is only needed if a scenario has a `conversation` or a `judged` expectation, or a `conduct` one with `before the runner`. The program is started once for each, after the session, with no arguments, in an empty folder. Its environment is only `PATH`, `HOME`, `ACCEPTANCE_DOLLARS_LEFT` and perhaps `ACCEPTANCE_MODEL`: it isn't told where the server is, and it's meant to be a model with no tools.
+
+- **On stdin** it gets `{"statement": "…", "quoting": "coach" | "runner" | "anything", "conversation": [{"speaker": "runner" | "coach", "text": "…"}, …], "shown": "…"}`: the conversation as the runner saw it, without the tool calls. `quoting` is whose words have to decide it: the runner's for `before the runner`, the coach's for `conversation`, and for `judged` anybody's, or those in `shown`, which only it has. That's the document as it is, or the output's values that aren't empty, a line each after the field's name. A value of several lines is set in by four spaces under the name, so that none of it reads as another field.
+- **It prints** `{"verdict": "passed" | "failed" | "unclear", "quote": "…", "why": "…"}` and exits 0. `quote` is the line that decides it, copied word for word from one message of whoever `quoting` names, or from one field or the document in `shown`, Markdown included. For something they should have said and didn't, it's the line that comes closest. `why` is its reason, and may be left out. `dollars`, `model` and `{"outOf": "dollars"}` are as for the runner. Other fields are ignored.
+
+**The command checks the quote itself.** Only the whitespace may differ, and the quote can't start or end inside a word or a number, such as "I can" for "I can't", "22." for "22.5" or "5 C" for "-5 C". A verdict whose quote is missing, made up or somebody else's is **unclear**. So is a pass of a `judged` expectation whose quote is only from the conversation (it can fail by one), and so is one from a judge that fails or prints something else. The Walkthrough marks these expectations as judged, and shows the quote, the reason and all that the judge was shown. An unclear expectation leaves its scenario unclear, or failed if something else failed, and never passed.
+
+#### The code
+
+- [`run.ts`](acceptance/run.ts) plays the scenarios, and [`main.ts`](acceptance/main.ts) is the command. What an Acceptance Run took (cost, turns and duration) is the `usage` of its `ScenarioRun`.
+- [`limits.ts`](acceptance/limits.ts) has the limits, and counts what a scenario takes.
+- [`setup.ts`](acceptance/setup.ts) says what a scenario was played with, and what's out of the ordinary in that.
+- [`claude/`](acceptance/claude/) has the programs that play the coach, the runner and the judge with Claude Code.
+- [`kept.ts`](acceptance/kept.ts) keeps the Acceptance Runs, and [`changes.ts`](acceptance/changes.ts) finds the changed scenario files.
+- [`check.ts`](acceptance/check.ts) checks the files without playing them. [`call-problems.ts`](acceptance/call-problems.ts) compares a tool call with the tool's schemas.
+- [`answer.ts`](acceptance/answer.ts) starts the runner's and the judge's programs, reads what they answer and counts what it cost.
+- [`judge.ts`](acceptance/judge.ts) asks the judge. What its answer is worth is decided in [`expectations/ask-judge.ts`](acceptance/expectations/ask-judge.ts).
+- [`backup.ts`](acceptance/backup.ts) and [`obsidian.ts`](acceptance/obsidian.ts) stand in for a failing nightly backup and for the runner's edits.
+- [`expectations/`](acceptance/expectations/) has a module per kind of expectation, made with `defineKind` and listed in its `index.ts`. A kind says which tools and documents its fields name (`names`), for the check.
+- [`walkthrough/`](acceptance/walkthrough/) has a module per part of the Walkthrough, listed in its `index.ts` in the order they appear.
+
 ### Private data on the development machine
 
 The runner's home server ([ADR 0005](docs/adr/0005-athlete-record-on-the-runners-home-server.md)) also holds another project's private data and the runner's real Obsidian vault. The installed service is confined to its own folders, but a development session runs as the runner's own user and could reach all of it. So:
@@ -277,7 +445,7 @@ Each test file gets its own server, database (with every migration applied) and 
 - `connect()` returns a connected client, `callTool` returns a tool's structured output, and `callToolExpectingError` returns a tool's error message.
 - Tests in one file share storage, so `resetDatabase()` and `resetDocuments()` (in `beforeEach`) empty the stores for tests that need a blank Athlete Record.
 - `obsidian` stands in for the runner editing the vault in Obsidian: it saves, reads and deletes files directly, not through the tools.
-- `duringNextWrite(change)` runs `change` in the middle of the next document write, once it's staged and before it's put in place. `serveFolder(folder)` starts another server on a folder, as after a restart, and `withServerOn(stores, use)` runs a server on stores another process made, for as long as `use` takes.
+- `duringNextWrite(change)` runs `change` in the middle of the next document write, once it's staged and before it's put in place. `serveFolder(folder)` starts another server on a folder, as after a restart, `serveAt(now, backupState?)` starts one on the same stores where it's always `now`, and `withServerOn(stores, use)` runs a server on stores another process made, for as long as `use` takes.
 - `stores` is the pair of stores the tools use, for running the import into them. `storage` is where they are on disk, and `url` is the server's endpoint.
 
 A few tests go beyond the seam:
@@ -285,15 +453,18 @@ A few tests go beyond the seam:
 - [`test/shared-vault.test.ts`](test/shared-vault.test.ts) calls the tools while it changes the documents folder underneath them, as the runner and the sync client do, and checks what a write left on disk. One rule has no test: that a write is flushed to disk before it's put in place. It only shows after a power cut, and a test could only repeat which system calls the code makes. It was checked by hand with `strace`, so do that again if you change how `src/adapters/folder.ts` stages a write.
 - The import isn't an MCP tool, so [`test/import.test.ts`](test/import.test.ts) and [`test/import-documents.test.ts`](test/import-documents.test.ts) call its entry functions (`rebuildStructuredRecord` and `rebuildDocuments`), then check the result through the tools. The tests of an edit in the middle of an import call its two steps, `planDocuments` and `applyDocuments`, since the edit has to land between them or inside the second. One check can't go through a tool: that the import leaves files like `.obsidian/app.json` alone (the tools refuse hidden paths by design), read through `obsidian`.
 - [`test/import-command.test.ts`](test/import-command.test.ts) runs the command itself, and checks the record it leaves through the tools. It also compares what's on disk before and after, since no tool shows that nothing was touched, and opens the database directly once, to add a trigger that makes the import fail.
-- [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, that it keeps its stores across a restart, and that it has them to itself. It also checks which HTTP requests the server refuses.
+- [`test/server.test.ts`](test/server.test.ts) runs the server's entry point as a process of its own, to check its configuration, that it keeps its stores across a restart, that it has them to itself, and that it goes by the machine's own clock. It also checks which HTTP requests the server refuses.
 - `test/service-*.test.ts` run the `coach` command ([docs/home-server.md](docs/home-server.md)) as a process of its own, on the made-up home server in [`test/home-server.ts`](test/home-server.ts): a temporary folder, with stand-ins for `systemctl`, `sudo` and `incus` ([`test/incus.ts`](test/incus.ts)). They can't show that systemd applies the fence or that the VM's firewall works. `coach fence` and `coach vm fence` do that on the machine itself. `test/service-login-expiry.test.ts` runs the hook that warns about the coach's login directly.
 - [`test/service-backup.test.ts`](test/service-backup.test.ts) makes real backups with restic, in a scratch repository on `/dev/shm`, and restores them, comparing counts through `query` and `list_documents`. It opens the database directly once, to hold a half-finished write while a backup runs, and writes the backup's report by hand to test what the coach is told about one that's old, cut off or damaged. Without restic installed the tests that need it are skipped, and say so. CI installs it.
 - [`test/stores.test.ts`](test/stores.test.ts) checks what no tool call can show, on the database itself: that it refuses a write from `query` (the import's in-memory one too), that a batch is all or nothing, and that opening it applies only the migrations it hasn't had.
 - [`test/query.test.ts`](test/query.test.ts) checks the schema in the `query` tool's description against the tables `stores.db` lists.
 - [`test/harness.test.ts`](test/harness.test.ts) checks the harness itself, and that the stand-in for `incus` fails at a command in the VM that `coach vm` doesn't use.
+- `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn. `test/acceptance-claude.test.ts` tests the programs that use Claude, with a stand-in for Claude Code ([`test/claude.ts`](test/claude.ts)): it shows what they start and what they make of the answer, not that Claude Code keeps to the fence. Two rules that have many cases are also tested directly, because a session for each would only hide them: what's private (`withoutPrivate`, in `test/acceptance-run.test.ts`) and what counts as a quote (`quotedIn`, in `test/acceptance-conversation.test.ts`).
+- [`test/acceptance-files.test.ts`](test/acceptance-files.test.ts) checks the scenario files and starting points in the repo (see [Acceptance Runs](#acceptance-runs)), and that the check finds what's wrong with broken ones. When you rename a tool or field, update them too.
+- [`test/verify-skill.test.ts`](test/verify-skill.test.ts) checks that `npm run acceptance` accepts the command the `verify` skill gives, without playing anything.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:
 
-- To test anything that depends on the current time, fake only the clock with `vi.useFakeTimers({ toFake: ["Date"] })` and set it with `vi.setSystemTime(...)`. The server runs in the same process as the tests, so it sees the fake clock. See [`test/today.test.ts`](test/today.test.ts).
+- To test anything that depends on the current time, fake only the clock with `vi.useFakeTimers({ toFake: ["Date"] })` and set it with `vi.setSystemTime(...)`. The server runs in the same process as the tests, so it sees the fake clock. See [`test/today.test.ts`](test/today.test.ts). If the time needn't change during the test, `serveAt(now)` does it without faking anything. See [`test/clock.test.ts`](test/clock.test.ts).
 - All test data is synthetic. Real Athlete Record data never goes in fixtures, tests, logs or issues.

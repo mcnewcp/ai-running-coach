@@ -16,7 +16,9 @@ The issue tracker is described in `docs/agents/issue-tracker.md` and the triage 
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label - no need for additional triage.
+3. Write the spec using the template below, Acceptance Scenarios included, then publish it to the project issue tracker, without the `ready-for-agent` triage label.
+
+4. Show the user, who is the product owner, the Acceptance Scenarios, and ask them to approve them, or to agree that the spec needs none. Change the spec until they do. Then apply the `ready-for-agent` label - no need for additional triage. No code is written before that. If the scenarios change later, take the label off until they have approved the change.
 
 <spec-template>
 
@@ -39,6 +41,25 @@ A LONG, numbered list of user stories. Each user story should be in the format o
 </user-story-example>
 
 This list of user stories should be extremely extensive and cover all aspects of the feature.
+
+## Acceptance Scenarios
+
+What the owner accepts the spec by: each scenario is a coaching session that will be played against the finished work ("Acceptance Runs" in the root `README.md`). Cover what the spec changes for the runner, in as few scenarios as that takes. Each is read in a minute, without knowing the code. The runner is synthetic, and so is every number. If the spec relies on a scenario the repo already has, or changes one, name it and say what changes.
+
+If the spec changes nothing the runner experiences, write "None: this changes nothing the runner experiences", and why. Don't invent a scenario.
+
+<acceptance-scenario-example>
+### 1. A Run reported without its Shoe
+
+- **Where the runner stands:** the third week of a race build, with two active Shoes and 8.0 miles run so far this week.
+- **The runner:** says they ran 4.2 miles in 41:10 and that it felt easy. They don't say which Shoe unless asked. Asked, they name one of the two.
+- **Must be true afterwards:**
+  - The coach asked which Shoe before it recorded anything.
+  - There is one Run for today: 4.2 miles, 41:10, in that Shoe. Its heart rate is empty, because none was reported.
+  - The coach said where the week stands: 12.2 miles, against the Mileage Cap.
+</acceptance-scenario-example>
+
+"Must be true afterwards" is about what can be checked: the Athlete Record, the documents, the tools the coach called, and what the coach said. A statement about the record or a document that takes judgement, such as "the note has nothing the runner didn't say", may be there too: it's judged by a model that's shown that part of it.
 
 ## Implementation Decisions
 

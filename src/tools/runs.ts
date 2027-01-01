@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Clock } from "../clock";
 import { deleteRun, logRun, updateRun } from "../core/runs";
 import { checkProposedWeek } from "../core/session";
 import type { Stores } from "../core/stores";
@@ -7,7 +8,7 @@ import { attributed, date, structured } from "./shared";
 import { shoeSchema } from "./shoes";
 
 /** The Run tools: logging, correcting and deleting Runs. */
-export function registerRunTools(server: McpServer, stores: Stores) {
+export function registerRunTools(server: McpServer, stores: Stores, clock: Clock) {
   const { db } = stores;
   server.registerTool(
     "log_run",
@@ -95,7 +96,7 @@ export function registerRunTools(server: McpServer, stores: Stores) {
       annotations: { readOnlyHint: true },
     },
     async ({ proposed_week_miles, week, timezone }) =>
-      structured(await checkProposedWeek(stores, new Date(), proposed_week_miles, { week, timezone })),
+      structured(await checkProposedWeek(stores, clock(), proposed_week_miles, { week, timezone })),
   );
 }
 

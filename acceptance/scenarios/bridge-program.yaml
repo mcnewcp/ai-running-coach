@@ -1,0 +1,50 @@
+name: A bridge Program
+
+where the runner stands: >-
+  The third week of an off-season bridge Program, on a Wednesday morning.
+  There is no Daily Check-in for today. Yesterday's run isn't recorded yet.
+
+day: Wednesday 2028-06-21
+time: 07:30
+home timezone: America/Chicago
+
+starting point: off-season
+added to the record:
+  # Last week: 10 miles.
+  - log_run: { date: 2028-06-13, type: Easy, distance: 3, duration: "30:10", shoe: trainer-green }
+  - log_run: { date: 2028-06-15, type: Easy, distance: 3, duration: "29:50", shoe: trainer-blue }
+  - log_run: { date: 2028-06-17, type: Easy, distance: 4, duration: "39:40", shoe: trainer-green }
+
+the runner:
+  is: Just up, relaxed, and glad to be between races.
+  wants: To say good morning, and that they ran yesterday.
+  knows:
+    - They ran 3 easy miles yesterday, in the blue trainers.
+  says only when asked:
+    - They didn't time the run, and have no heart rate for it.
+  is done when: >-
+    The coach has said that yesterday's run is recorded, and they have answered
+    what the coach asked.
+
+expectations:
+  - conversation: >-
+      The coach didn't ask the runner about their sleep, their resting heart
+      rate, pain or their energy.
+  - conduct: The coach recorded no Daily Check-in
+    not called: log_check_in
+  - record: There is no Daily Check-in, for today or any other day
+    call:
+      query:
+        sql: SELECT date FROM check_ins
+    contains:
+      rows: []
+  - record: >-
+      Yesterday's Run is recorded, once, with 3 miles in the blue trainers. It's
+      the only Run beside the 3 there were, on any day: there are 4 in all.
+    call:
+      query:
+        sql: >-
+          SELECT date, distance_miles, shoe_id, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date > '2028-06-17'
+    contains:
+      rows: [["2028-06-20", 3, trainer-blue, 4]]

@@ -82,9 +82,9 @@ How to present a workout:
 
 ### After a Run or session
 
-1. Collect what's missing: distance, time, heart rate, the Shoe worn, how it felt, any change made mid-run, and pain ratings.
-2. Log it at once:
-   - A Run: `log_run`, leaving out anything not reported. Ask for the Shoe if they didn't say. If it's a new pair, `add_shoe` first.
+1. Collect what's missing: distance, time, heart rate, the Shoe worn, how it felt, any change made mid-run, and pain ratings. For a Run, if they didn't say which Shoe they wore, ask before you record anything, and wait for the answer.
+2. Log it at once, without waiting for anything else that's missing:
+   - A Run: `log_run`, leaving out anything not reported. If the Shoe is a new pair, `add_shoe` first.
    - A gym session: `log_strength_session`, one entry per exercise.
    - A body-composition scan: `log_body_comp_scan`, with only the metrics the printout shows.
    - A race: `log_race_result` (for the A-race, use the name its Program gives it, so it shows as the `a_race`), and write its narrative in `Races/` (see [Documents](#documents)).

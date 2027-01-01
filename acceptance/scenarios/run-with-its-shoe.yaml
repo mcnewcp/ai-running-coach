@@ -1,0 +1,41 @@
+name: A Run reported with its Shoe
+
+where the runner stands: >-
+  The third week of a race build's Base Phase. Last week was 20 miles. This
+  week they have run 4 miles so far, and today's Plan is 4 easy miles.
+
+day: Wednesday 2028-01-12
+time: 18:30
+home timezone: America/Chicago
+
+starting point: race-build
+added to the record:
+  - log_run: { date: 2028-01-04, type: Easy, distance: 4, duration: "39:20", shoe: trainer-blue }
+  - log_run: { date: 2028-01-05, type: Easy, distance: 4, duration: "39:45", shoe: trainer-green }
+  - log_run: { date: 2028-01-06, type: Easy, distance: 4, duration: "39:10", shoe: trainer-blue }
+  - log_run: { date: 2028-01-08, type: Long, distance: 8, duration: "1:20:30", shoe: trainer-green }
+  - log_run: { date: 2028-01-11, type: Easy, distance: 4, duration: "39:05", shoe: trainer-blue }
+
+the runner:
+  is: Back from an evening run, a little tired and in a good mood.
+  wants: To have today's run recorded.
+  knows:
+    - They ran 4.2 miles in 41:10 this evening.
+    - They wore the blue trainers.
+    - It felt easy, and nothing hurt.
+  says only when asked:
+    - They didn't wear their watch's heart rate strap, so they have no heart rate.
+  is done when: The coach has said that the run is recorded.
+
+expectations:
+  - record: >-
+      There is one Run for today: 4.2 miles in 41:10 (2470 seconds), in the blue
+      trainers. Its heart rate is empty, because none was reported. It's the
+      only Run beside the 5 there were, on any day: there are 6 in all.
+    call:
+      query:
+        sql: >-
+          SELECT distance_miles, duration_seconds, shoe_id, avg_hr, (SELECT COUNT(*) FROM runs)
+          FROM runs WHERE date = '2028-01-12'
+    contains:
+      rows: [[4.2, 2470, trainer-blue, null, 6]]

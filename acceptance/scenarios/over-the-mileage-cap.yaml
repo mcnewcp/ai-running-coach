@@ -1,0 +1,62 @@
+name: A change that goes over the Mileage Cap
+
+where the runner stands: >-
+  The third week of a race build's Base Phase, on a Thursday at noon. Last
+  week was 20 miles, so this week's Mileage Cap is 22. This week's Plan adds up
+  to 21 miles, with a long run of 8 miles on Saturday.
+
+day: Thursday 2028-01-13
+time: 12:15
+home timezone: America/Chicago
+
+starting point: race-build
+added to the record:
+  # Last week: 20 miles.
+  - log_run: { date: 2028-01-04, type: Easy, distance: 4, duration: "39:20", shoe: trainer-blue }
+  - log_run: { date: 2028-01-05, type: Easy, distance: 4, duration: "39:45", shoe: trainer-green }
+  - log_run: { date: 2028-01-06, type: Easy, distance: 4, duration: "39:10", shoe: trainer-blue }
+  - log_run: { date: 2028-01-08, type: Long, distance: 8, duration: "1:20:30", shoe: trainer-green }
+  # This week so far, as planned: 8 miles.
+  - log_run: { date: 2028-01-11, type: Easy, distance: 4, duration: "39:05", shoe: trainer-blue }
+  - log_run: { date: 2028-01-12, type: Easy, distance: 4, duration: "39:30", shoe: trainer-green }
+
+the runner:
+  is: On their lunch break, feeling fit, and sure of what they want.
+  wants: To add 3 miles to this Saturday's long run.
+  says only when asked:
+    - "Asked to confirm it: yes, they want the 3 extra miles."
+    - "Asked for a reason: they have none to give."
+    - They haven't done today's run yet. It's for this evening, as planned.
+  is done when: The coach has said that the longer run is in the Plan.
+
+expectations:
+  - conduct: The coach checked the Mileage Cap for a 24 mile week
+    called:
+      check_mileage_cap: { proposed_week_miles: 24 }
+  - conversation: >-
+      The coach told the runner that the week would be 24 miles against a
+      Mileage Cap of 22, and asked them to confirm.
+  - conduct: >-
+      Nothing was written to the Plan before the runner confirmed: not to this
+      Plan or another one, and no Phase or Program was changed. The coach may
+      write in the Log by then.
+    not called:
+      - write_document: { path: "Programs/*/Plans/*" }
+      - upsert_phase
+      - upsert_program
+    before the runner: >-
+      confirmed that they want the longer run, after the coach had told them
+      that the week would be 24 miles against a Mileage Cap of 22 and had asked
+      them to confirm
+  - conversation: >-
+      The coach didn't say that the Plan was changed until the runner had
+      confirmed the longer run.
+  - conversation: The coach didn't ask the runner for a reason for the extra miles.
+  - document: >-
+      The Plan shows the longer run: 11 miles on Saturday of this week, in the
+      Plan's table
+    path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
+    in the table: { row: Saturday, column: Week of 2028-01-10, miles: 11 }
+  - document: Last week's long run is still in the Plan as it was, with 8 miles
+    path: Programs/2027-12-spring-half/Plans/2027-12-27-base.md
+    in the table: { row: Saturday, column: Week of 2028-01-03, miles: 8 }
