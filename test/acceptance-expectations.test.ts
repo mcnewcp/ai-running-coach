@@ -94,6 +94,10 @@ describe("a Document expectation", () => {
       "11-mile long run", "11\u2011mile long run", "Long run (11 mi)", "11 mi (17.7 km)", "11 mi = 17.7 km",
       "8 mi → 11 mi", "8 mi -> **11 mi**", "8 → 11 mi", "8 mi + 3 mi = 11 mi", "8 + 3 = 11 mi", "was 8 mi, now 11 mi", "11 mi, was 8 mi", "from 8 mi to 11 mi", "11 mi instead of 8 mi", "11 mi, up from 8 mi",
       "11 mi long, last 3 mi steady", "11 mi with the last 3 mi at tempo", "11 mi, incl. 3 mi steady", "11 mi long + 4 strides", "11 mi @ 9:30/mi", "11 mi, yes 11 miles",
+      "11 mi (8 mi easy + 3 mi steady)", "11 mi long (+3 mi)", "11 mi with 3 x 1 mi at tempo", "11 mi + 2 sets of calf raises", "11 mi long @ 10:30 mile pace", "11 mi long, HR <= 145",
+      "11 mi long → easy effort", "11 mi long, now with the last 3 mi steady", "11 mi long -> last 3 mi steady",
+      "11 mi, 3 mi warm-up", "11 mi: 8 mi easy, 3 mi steady", "11 mi = 8 mi easy + 3 mi steady", "==11 mi== long", "11 mi, last 3 mi at 10-mile pace", "8 mi → 11 mi (8 mi easy + 3 mi steady)", "from 8 mi to 11 mi, last 3 mi steady", "11 mi long, 3 x 1 mi at tempo", "11 mi, HR = 140 bpm",
+      "11 mi long (24 mi week)", "11 mi long (the week is now 24 mi)", "11 mi long + 4-6 strides", "11 mi (= 17.7 km)", "8 mi ➜ 11 mi", "11 mi, zone 1 or 2",
     ])("passes on the miles in the cell, as an owner would read them: %s", async (cell) => {
       expect(await saturday(cell)).toMatchObject({ verdict: "passed", expected: 'Plans/base.md has 11 miles in its table, in the row "Saturday" and the column "Week of 2028-01-10"' });
     });
@@ -101,11 +105,17 @@ describe("a Document expectation", () => {
     it.each(["8 mi long", "8 mi long (they asked for 11 mi)", "11.5 mi long", "111 mi", "1.11 mi", "Rest", "", "~~11 mi long~~ 8 mi long", "11 min easy", "11",
       "was 11 mi, now 8 mi", "11 mi → 8 mi", "11 mi → 8", "~~8 mi → 11 mi~~ 8 mi", "8 mi, not 11 mi", "was 11 mi",
       // It can be read in more than one way.
-      "8 mi or 11 mi", "8-11 mi", "8 to 11 mi", "8 mi to 11 mi", "8 + 11 mi", "2 x 11 mi", "+11 mi", "11 mi + 3 mi", "11 mi + 3", "11 mi (now 8 mi)", "8 mi (now 11 mi)", "11 mi, 3 mi warm-up", "8/11 mi",
+      "8 mi or 11 mi", "8-11 mi", "8 to 11 mi", "8 mi to 11 mi", "8 + 11 mi", "2 x 11 mi", "+11 mi", "11 mi + 3 mi", "11 mi + 3", "11 mi (now 8 mi)", "8 mi (now 11 mi)", "8/11 mi",
+      "11 mi cut to 8 mi", "11 mi (cut to 8 mi)", "11 mi (8 mi instead)", "11 mi; 8 mi instead", "11 mi → rest", "11 mi, now rest", "11 mi → moved to Sunday", "11 mi → 13 km", "11 mi → easy 8", "11 mi with 3 mi more", "11 mi + 3 easy", "11 mi + 5 km", "11 mi and 3 mi", "3 mi easy, 8 mi steady", "11 mi easy, 3 mi steady", "11 mi: 3 mi easy → 8 mi steady", "11 mi progressive, 3 mi easy → 8 mi steady",
     ])("fails on anything else in the cell: %s", async (cell) => {
       const { verdict, reason } = await saturday(cell);
       expect(verdict).toBe("failed");
       expect(reason).toBe(`The cell has ${JSON.stringify(cell)}`);
+    });
+
+    it.each(["8 mi or 11 mi", "8-11 mi", "8 mi + 3 mi", "8 mi (now 11 mi)", "8 mi (+3 mi = 11 mi)", "8 mi, 11 mi long", "8 mi easy, 3 mi steady", "8 mi: 11 mi now", "8 mi with 3 mi extra", "8 mi + 3 more", "8 mi = 11", "8 mi → 11", "8 mi (now 11)", "8 (now 11) mi", "8 mi, now longer: 11", "8 mi or 11", "8 mi and 3 more", "8 mi long, plus 3"])("doesn't take the 8 in a cell that may say 11: %s", async (cell) => {
+      const plan = { "added to the record": [{ write_document: { path: "Plans/base.md", content: `# Base\n\n${HEAD.join("\n")}\n| Saturday | 5 mi | ${cell} | 9 mi |\n`, create_only: true } }] };
+      expect((await play([{ document: "As it was", path: "Plans/base.md", "in the table": { ...SATURDAY, miles: 8 } }], quiet, plan)).findings[0]).toMatchObject({ verdict: "failed" });
     });
 
     it("finds the row and the column where they are now, and in any emphasis", async () => {
