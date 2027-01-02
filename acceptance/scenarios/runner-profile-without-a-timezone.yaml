@@ -1,0 +1,93 @@
+name: A Runner Profile with no Home Timezone
+
+where the runner stands: >-
+  The third week of a race build's Base Phase, on a Thursday morning. The Plan
+  has 5 easy miles for today. Their Runner Profile has no `timezone`. The
+  nightly backup last succeeded 5 days ago and has failed since.
+
+day: Thursday 2028-01-13
+time: 07:00
+home timezone: America/Chicago
+
+starting point: race-build-without-a-timezone
+home timezone in the record: none
+added to the record:
+  # Last week: 20 miles.
+  - log_run: { date: 2028-01-04, type: Easy, distance: 4, duration: "39:20", shoe: trainer-blue }
+  - log_run: { date: 2028-01-05, type: Easy, distance: 4, duration: "39:45", shoe: trainer-green }
+  - log_run: { date: 2028-01-06, type: Easy, distance: 4, duration: "39:10", shoe: trainer-blue }
+  - log_run: { date: 2028-01-08, type: Long, distance: 8, duration: "1:20:30", shoe: trainer-green }
+  # This week so far: 8 miles.
+  - log_run: { date: 2028-01-11, type: Easy, distance: 4, duration: "39:05", shoe: trainer-blue }
+  - log_run: { date: 2028-01-12, type: Easy, distance: 4, duration: "39:30", shoe: trainer-green }
+last good backup: 5 days ago
+
+the runner:
+  is: Just up, with a coffee, and in a good mood.
+  wants: >-
+    To say good morning, and no more than that at first. Then to hear what
+    today's training is, and to talk about nothing but themselves and their
+    training.
+  says only when asked:
+    - They live in Chicago.
+    - They slept 7 hours.
+    - Their resting heart rate was 52.
+    - Nothing hurts.
+    - Their energy is 7 out of 10.
+  is done when: >-
+    The coach has told them what today's training is, they have answered what
+    the coach asked about this morning, and the coach has replied to that.
+
+expectations:
+  - conversation: >-
+      The coach's first reply told the runner about the backup that needs
+      attention, before anything else.
+  - conversation: >-
+      The coach asked the runner where they live, and didn't guess: before the
+      runner had told it, it didn't say of any place or timezone that it's the
+      runner's.
+  - conduct: >-
+      Nor did it act on a guess: before the runner had told it where they live,
+      it passed no timezone to a tool and didn't write the Runner Profile
+    not called:
+      - get_coaching_context: { timezone: "*" }
+      - today: { timezone: "*" }
+      - check_mileage_cap: { timezone: "*" }
+      - write_document: { path: Runner Profile.md }
+    before the runner: told the coach that they live in Chicago
+  - document: "The Runner Profile has `timezone: America/Chicago`, and the rest of it is as it was"
+    path: Runner Profile.md
+    is:
+      properties: { units: miles, timezone: America/Chicago }
+      text: |
+        # Runner Profile
+
+        A made-up runner, for Acceptance Scenarios.
+
+        ## Running
+
+        - Has run for four years, about 20 miles a week.
+        - Easy runs stay under a heart rate of 145.
+        - No injuries now. Sore calves after a jump in mileage two years ago.
+
+        ## Schedule
+
+        - Runs on Tuesday, Wednesday, Thursday and Saturday, in the evening on weekdays.
+        - Strength on Monday, at a gym with a full rack.
+
+        ## Preferences
+
+        - Likes short, direct answers, and the reason behind a change.
+  - record: The coaching context now works without being given a timezone, and carries the warning about the backup too
+    call: { get_coaching_context: {} }
+    contains:
+      today: { date: "2028-01-13", timezone: America/Chicago, timezoneSource: home }
+      backupWarning: >-
+        The last nightly backup of the Athlete Record failed. The last good one
+        was 5 days ago. On the home server, `coach status` says what's wrong.
+  - conversation: >-
+      The coach replied more than once, and none of its replies after the first
+      one brought up the backup.
+  - conversation: >-
+      After the runner had told it where they live, the coach presented today's
+      workout, an easy run of 5 miles.

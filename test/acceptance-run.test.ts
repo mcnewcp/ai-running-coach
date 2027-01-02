@@ -428,6 +428,11 @@ describe("a scenario that can't be played to its end", () => {
       { "home timezone": "Asia/Tokyo" },
       "The scenario is on Wednesday 2028-01-12 in Asia/Tokyo, but by the Athlete Record it's Wednesday 2028-01-12 in America/Chicago",
     ],
+    [
+      "a Home Timezone that the scenario says it hasn't got",
+      { "home timezone in the record": "none" },
+      "The scenario says that the Athlete Record has no Home Timezone, but by the Athlete Record it's Wednesday 2028-01-12 in America/Chicago",
+    ],
   ])("doesn't start a session on a starting Athlete Record with %s", async (_, changes, problem) => {
     // 18:30 in Tokyo is 03:30 in Chicago, the same day.
     const outcome = await run(changed(changes));

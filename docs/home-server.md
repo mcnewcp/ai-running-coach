@@ -153,7 +153,7 @@ Its unit has the service's fence with less in it: the database's folder and the 
 
 ### When a backup fails
 
-**The coach tells you.** `get_coaching_context`, which starts every coaching session, has a `backupWarning` when the last backup failed, or when there has been no good one for 36 hours, and the coach passes it on before anything else. `coach status` then says why, and `journalctl -u ai-running-coach-backup.service` has what restic said.
+**The coach tells you.** `get_coaching_context`, which starts every coaching session, has a `backupWarning` when the last backup failed, or when there has been no good one for 36 hours, and the coach passes it on before anything else. If the coaching context can't be built, e.g. because there's no Runner Profile yet, the error carries the same warning. Either way, `coach status` says why the backup failed, and `journalctl -u ai-running-coach-backup.service` has what restic said.
 
 We chose this over a note in the vault or a notification because:
 

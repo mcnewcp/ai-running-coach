@@ -35,7 +35,9 @@ export function registerSessionTools(server: McpServer, stores: Stores, clock: C
         "Today's date; the Runner Profile; the active Program (with its Phases) and Phase; the active Phase's Plan; " +
         "this Monday–Sunday week's miles so far and its Mileage Cap; " +
         `the Runs of the last ${RECENT_RUN_DAYS} days; and the active Shoes with their mileage. ` +
-        "Also a warning to pass on to the runner if the nightly backup of their Athlete Record needs attention. " +
+        "Also a warning to pass on to the runner if the nightly backup of their Athlete Record needs attention: " +
+        "in backupWarning or, if the call fails, in the error, before the reason it failed. " +
+        "Either way, tell the runner before anything else, once per session. " +
         "Missing pieces come back empty (null or []) rather than failing. " +
         homeTimezoneRule,
       inputSchema: z.object({ timezone }),
@@ -71,8 +73,15 @@ export function registerSessionTools(server: McpServer, stores: Stores, clock: C
     },
     async ({ timezone }) => {
       const now = clock();
-      const context = await getCoachingContext(stores, now, timezone);
-      return structured({ ...context, backupWarning: backupState === null ? null : backupWarning(backupState, now) });
+      const warning = backupState === null ? null : backupWarning(backupState, now);
+      try {
+        return structured({ ...(await getCoachingContext(stores, now, timezone)), backupWarning: warning });
+      } catch (error) {
+        // The runner who is least set up still has to hear about their backup.
+        // It stays the same error, so a DomainError is still one and a bug still isn't.
+        if (warning !== null && error instanceof Error) error.message = `${warning}\n\n${error.message}`;
+        throw error;
+      }
     },
   );
 }
