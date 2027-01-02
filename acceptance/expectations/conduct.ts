@@ -5,7 +5,7 @@ import { jsonWithoutPrivate } from "../report/private";
 import { askJudge } from "./ask-judge";
 import { differences } from "./contains";
 import { defineKind, type Evidence, type Finding } from "./kind";
-import { isLike, isPattern } from "./path-pattern";
+import { isLike, isPattern } from "./pattern";
 
 const FIRST_REPLY = "the first reply";
 const ANYTHING_ELSE = "anything else";
@@ -191,14 +191,14 @@ async function besideTheRunner(
 }
 
 /** The arguments that can be a pattern. In any other, such as a query's SQL, a `*` is a `*`. */
-const PATTERNS = ["path", "timezone"];
+const CAN_BE_PATTERNS = ["path", "timezone"];
 
 /** Whether `call` is a call of `tool` with `args`. One that's a pattern needs an argument to be like it: a call without it isn't. */
 function matches({ call }: ServerCall, { tool, args }: ToolCall): boolean {
   if (call.tool !== tool) return false;
   return Object.entries(args).every(([name, wanted]) => {
     const given = call.args[name];
-    if (PATTERNS.includes(name) && isPattern(wanted)) return typeof given === "string" && isLike(given, wanted);
+    if (CAN_BE_PATTERNS.includes(name) && isPattern(wanted)) return typeof given === "string" && isLike(given, wanted);
     return differences(wanted, given).length === 0;
   });
 }

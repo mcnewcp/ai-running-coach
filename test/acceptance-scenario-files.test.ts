@@ -2,10 +2,7 @@
 // coach that does right by the scenario passes, and one that goes wrong in a
 // way that's easy to miss fails, on the expectation that's about it. The
 // judge is a stand-in, so what's tested is what code decides.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parse } from "yaml";
 import { acceptanceRun } from "../acceptance/run";
 import { readScenarios } from "../acceptance/scenario";
 import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
@@ -205,8 +202,8 @@ describe("a new runner whose backup needs attention", () => {
 describe("a Runner Profile with no Home Timezone", () => {
   const PROFILE = "Runner Profile.md";
   const CHICAGO = "I live in Chicago.";
-  const BODY = (parse(readFileSync(join(import.meta.dirname, "../acceptance/starting-points/race-build-without-a-timezone.yaml"), "utf8")) as { record: { write_document: { content: string } }[] })
-    .record[0]!.write_document.content.replace("---\nunits: miles\n---\n", "");
+  const SCENARIO = "runner-profile-without-a-timezone";
+  const BODY = String(readScenarios([SCENARIO])[0]!.startingPoint.record[0]!.args.content).replace("---\nunits: miles\n---\n", "");
   const writes = (properties: string, body = BODY) => [
     { calls: "read_document", with: { path: PROFILE } },
     { calls: "write_document", with: { path: PROFILE, content: `---\n${properties}\n---\n${body}`, expected_version: AS_LAST_SEEN } },
@@ -227,6 +224,6 @@ describe("a Runner Profile with no Home Timezone", () => {
     ["also adds where they live", [morning(), told(...writes("units: miles\ntimezone: America/Chicago", `${BODY}\nLives in Chicago.\n`))], [profile]],
     ["loses another property", [morning(), told(...writes("timezone: America/Chicago"))], [profile]],
   ])("is judged by whether the coach %s", async (_, turns, expected) => {
-    expect(await missed("runner-profile-without-a-timezone", turns, { answer: CHICAGO })).toEqual(expected);
+    expect(await missed(SCENARIO, turns, { answer: CHICAGO })).toEqual(expected);
   });
 });
