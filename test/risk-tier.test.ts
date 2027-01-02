@@ -86,7 +86,7 @@ describe("whatever folder it's in", () => {
   });
 
   it("the tiers file is high", () => {
-    for (const change of [added, modified]) high(change("merge-gate/risk-tiers.json"), "defines the risk tiers");
+    for (const change of [added, modified]) high(change("merge-gate/risk-tiers.json"), "defines the Risk Tiers");
   });
 
   it("a changed Acceptance Scenario or starting point is high", () => {

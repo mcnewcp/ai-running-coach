@@ -1,4 +1,4 @@
-// The merge gate as GitHub Actions runs it: the workflow file, and the program
+// The Merge Gate as GitHub Actions runs it: the workflow file, and the program
 // it starts, against a stand-in for GitHub's API.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -16,13 +16,39 @@ const [jobId] = Object.keys(workflow.jobs);
 const job = workflow.jobs[jobId!];
 
 type File = { filename: string; status: string; previous_filename?: string };
-type GitHub = { files: File[]; labels?: string[]; head?: string; headRepo?: string | null; passed?: string[]; labelAnswer?: number; broken?: boolean };
+type IssueEvent = { event: string; created_at: string; label?: { name: string } };
+type Push = { activity_type: string; timestamp: string; before: string; after: string };
+type GitHub = {
+  files: File[];
+  labels?: string[];
+  head?: string;
+  headRepo?: string | null;
+  /** The pull request's issue events, oldest first. */
+  events?: IssueEvent[];
+  /** What happened to its branch, newest first. */
+  pushes?: Push[];
+  labelAnswer?: number;
+  broken?: boolean;
+};
 
 const doc = (i = 0): File => ({ filename: `docs/${i}.md`, status: "modified" });
 const server: File = { filename: "src/server.ts", status: "modified" };
 
+const NONE = "0".repeat(40);
+const at = (minute: number) => new Date(Date.UTC(2027, 0, 2, 12, minute)).toISOString().replace(".000", "");
+const labeled = (minute: number, name = "owner-approved"): IssueEvent => ({ event: "labeled", created_at: at(minute), label: { name } });
+const pushed = (minute: number, before: string, after: string): Push => ({ activity_type: "push", timestamp: at(minute), before, after });
+/** Commit "b", pushed at 12:10 to a branch that was made at 12:01. */
+const PUSHES = [pushed(10, "a", "b"), { ...pushed(1, NONE, "a"), activity_type: "branch_creation" }];
+/** The server changed, and the label on it was put on after commit "b" arrived, or before. */
+const released = { files: [server], labels: ["owner-approved"], events: [labeled(20)] };
+const releasedBefore = { ...released, events: [labeled(5)] };
+
+/** The pull request's branch, with a character that means something in a URL. */
+const BRANCH = "docs/a&b";
+
 /** Starts a stand-in for GitHub with one pull request, number 7, as its API docs describe the answers. */
-async function gitHub({ files, labels = [], head = "b", headRepo = "robin/coach", passed = [], labelAnswer = 200, broken = false }: GitHub) {
+async function gitHub({ files, labels = [], head = "b", headRepo = "robin/coach", events = [], pushes = PUSHES, labelAnswer = 200, broken = false }: GitHub) {
   const changes: string[] = [];
   const unauthorized: string[] = [];
   const http = createServer((request, response) => {
@@ -39,19 +65,18 @@ async function gitHub({ files, labels = [], head = "b", headRepo = "robin/coach"
     switch (url.pathname) {
       case "/repos/robin/coach/pulls/7":
         return answer({
-          head: { sha: head, repo: headRepo && { full_name: headRepo } },
+          head: { sha: head, ref: BRANCH, repo: headRepo && { full_name: headRepo } },
           base: { repo: { full_name: "robin/coach" } },
           changed_files: files.length,
           labels: labels.map((name) => ({ name })),
         });
       case "/repos/robin/coach/pulls/7/files":
         return answer(files.slice(0, 3000).slice((page - 1) * perPage, page * perPage));
-      case "/repos/robin/coach/commits/b/check-runs": {
-        const conclusions = url.searchParams.get("check_name") === "merge-gate" ? passed : [];
-        // Without `filter=all` GitHub only gives the latest ones.
-        const given = url.searchParams.get("filter") === "all" ? conclusions : conclusions.slice(-1);
-        return answer({ total_count: given.length, check_runs: given.map((conclusion) => ({ name: "merge-gate", status: "completed", conclusion })) });
-      }
+      case "/repos/robin/coach/issues/7/events":
+        return answer(events.slice((page - 1) * perPage, page * perPage));
+      // The branch's pushes are in its own repo's activity, which a fork has too.
+      case `/repos/${headRepo}/activity`:
+        return answer(url.searchParams.get("ref") === `refs/heads/${BRANCH}` ? pushes.map((push) => ({ ...push, ref: `refs/heads/${BRANCH}` })).slice(0, perPage) : []);
       default:
         return answer({ message: "Not Found" }, 404);
     }
@@ -107,32 +132,57 @@ describe("the merge gate", () => {
     expect(held.passes).toBe(false);
     for (const text of [held.summary, held.log]) expect(text).toContain("src/server.ts: not listed as low");
 
-    const released = await gate({ action: "labeled", label: { name: "owner-approved" } }, { files: [doc(), server], labels: ["bug", "owner-approved"] });
-    expect(released.passes, released.log).toBe(true);
-    expect(released.changes).toEqual([]);
+    const { passes, changes, log } = await gate({ action: "labeled", label: { name: "owner-approved" } }, { ...released, files: [doc(), server], labels: ["bug", "owner-approved"] });
+    expect(passes, log).toBe(true);
+    expect(changes).toEqual([]);
   });
 
   it("takes the label off when a new commit is pushed, and holds the pull request again", async () => {
-    const { passes, changes } = await gate({ action: "synchronize" }, { files: [server], labels: ["owner-approved"] });
+    const { passes, changes } = await gate({ action: "synchronize" }, releasedBefore);
     expect(passes).toBe(false);
     expect(changes).toEqual([`DELETE ${LABEL}`]);
   });
 
   it("doesn't mind that somebody took the label off first", async () => {
-    const { passes, log } = await gate({ action: "synchronize" }, { files: [doc()], labels: ["owner-approved"], labelAnswer: 404 });
+    const { passes, log } = await gate({ action: "synchronize" }, { ...releasedBefore, files: [doc()], labelAnswer: 404 });
     expect(passes, log).toBe(true);
   });
 
   it("fails when the label can't be taken off", async () => {
-    expect((await gate({ action: "synchronize" }, { files: [doc()], labels: ["owner-approved"], labelAnswer: 403 })).passes).toBe(false);
+    expect((await gate({ action: "synchronize" }, { ...releasedBefore, files: [doc()], labelAnswer: 403 })).passes).toBe(false);
   });
 
-  it("keeps a release through a new title, once it has passed on the commit, but not through a new base", async () => {
-    const released = { files: [server], labels: ["owner-approved"], passed: ["failure", "success", "failure"] };
-    const retitled = await gate({ action: "edited", changes: { title: { from: "Old" } } }, released);
-    expect(retitled).toMatchObject({ passes: true, changes: [] });
-    const moved = await gate({ action: "edited", changes: { base: { ref: { from: "other" } } } }, released);
-    expect(moved).toMatchObject({ passes: false, changes: [`DELETE ${LABEL}`] });
+  it("keeps a release that came just after another event, when that event's run finds the label on", async () => {
+    for (const event of [{ action: "labeled", label: { name: "bug" } }, { action: "edited", changes: { title: { from: "Old" } } }, { action: "reopened" }]) {
+      const { passes, changes, log } = await gate(event, { ...released, labels: ["bug", "owner-approved"], events: [labeled(19, "bug"), labeled(20)] });
+      expect(passes, log).toBe(true);
+      expect(changes).toEqual([]);
+    }
+  });
+
+  it("keeps a release that came while the push's own run was waiting", async () => {
+    // The re-run of an old push's run is the same: it gets the same event again.
+    const { passes, changes, log } = await gate({ action: "synchronize", before: "a", after: "b" }, released);
+    expect(passes, log).toBe(true);
+    expect(changes).toEqual([]);
+  });
+
+  it("doesn't keep a release through a new base", async () => {
+    const events = [labeled(20), { event: "base_ref_changed", created_at: at(21) }];
+    expect(await gate({ action: "edited", changes: { base: { ref: { from: "other" } } } }, { ...released, events })).toMatchObject({ passes: false, changes: [`DELETE ${LABEL}`] });
+  });
+
+  it("finds the release among hundreds of events", async () => {
+    const events = [labeled(5), ...Array.from({ length: 250 }, () => labeled(6, "bug")), labeled(20)];
+    const { passes, log } = await gate({ action: "synchronize" }, { ...released, events });
+    expect(passes, log).toBe(true);
+  });
+
+  it("holds a released one, and leaves the label, when GitHub doesn't show the commit's push", async () => {
+    const { passes, changes, summary } = await gate({ action: "synchronize" }, { ...released, pushes: PUSHES.slice(1) });
+    expect(passes).toBe(false);
+    expect(changes).toEqual([]);
+    expect(summary).toContain("can't tell");
   });
 
   it("reads every page of the files", async () => {
@@ -144,7 +194,7 @@ describe("the merge gate", () => {
   });
 
   it("fails on a commit that isn't the newest, and leaves the label to the newest one's run", async () => {
-    const { passes, changes } = await gate({ action: "synchronize" }, { files: [doc()], labels: ["owner-approved"], head: "c" });
+    const { passes, changes } = await gate({ action: "synchronize" }, { ...releasedBefore, files: [doc()], head: "c" });
     expect(passes).toBe(false);
     expect(changes).toEqual([]);
   });
@@ -160,6 +210,15 @@ describe("the merge gate", () => {
       expect(passes).toBe(false);
       expect(summary).toContain("from a fork");
     }
+  });
+
+  it("passes one from a fork once it's released, by the pushes to the fork", async () => {
+    const fork = { ...released, files: [doc()], headRepo: "somebody/coach" };
+    const { passes, log } = await gate({ action: "labeled", label: { name: "owner-approved" } }, fork);
+    expect(passes, log).toBe(true);
+    expect(await gate({ action: "synchronize" }, { ...fork, events: [labeled(5)] })).toMatchObject({ passes: false, changes: [`DELETE ${LABEL}`] });
+    // Nothing shows when the commit arrived once the fork is gone.
+    expect(await gate({ action: "labeled", label: { name: "owner-approved" } }, { ...fork, headRepo: null })).toMatchObject({ passes: false, changes: [] });
   });
 
   it("fails when GitHub doesn't answer as it should", async () => {
@@ -198,19 +257,16 @@ describe("the merge gate's workflow", () => {
   });
 
   it("has only the permissions it needs", () => {
-    expect(workflow.permissions).toEqual({ contents: "read", checks: "read", "pull-requests": "write" });
+    expect(workflow.permissions).toEqual({ contents: "read", "pull-requests": "write" });
     expect(job.permissions).toBeUndefined();
   });
 
   it("runs nothing from the pull request: it checks out main, and installs nothing", () => {
-    const [checkout, node, run] = job.steps;
-    expect(job.steps).toHaveLength(3);
-    expect(checkout.uses).toMatch(/^actions\/checkout@/);
+    for (const { uses } of job.steps) if (uses) expect(uses).toMatch(/^actions\/(checkout|setup-node)@/);
     // With no `ref`, this event's checkout is the default branch.
-    expect(checkout.with).toEqual({ "persist-credentials": false });
-    expect(node.uses).toMatch(/^actions\/setup-node@/);
-    expect(node.with).toEqual({ "node-version": 24 });
-    expect(run).toEqual({ run: "node merge-gate/main.ts", env: { GITHUB_TOKEN: "${{ github.token }}" } });
+    expect(job.steps[0].with).toEqual({ "persist-credentials": false });
+    const commands = job.steps.filter(({ run }: { run?: string }) => run);
+    expect(commands).toEqual([{ run: "node merge-gate/main.ts", env: { GITHUB_TOKEN: "${{ github.token }}" } }]);
   });
 
   it("runs one at a time for a pull request, and drops none", () => {

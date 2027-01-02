@@ -13,9 +13,8 @@ on:
     types: [opened, reopened, synchronize, edited, labeled, unlabeled]
 
 permissions:
-  contents: read # the checkout
-  checks: read # whether the gate passed on this commit before
-  pull-requests: write # the files and the labels, and taking a label off
+  contents: read # the checkout, and when the branch was pushed to
+  pull-requests: write # the files, the labels and the events, and taking a label off
 
 concurrency:
   group: merge-gate-${{ github.event.pull_request.number }}

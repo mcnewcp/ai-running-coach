@@ -1,48 +1,47 @@
-// The merge gate's check, as its workflow runs it: asks GitHub what the pull
+// The Merge Gate's check, as its workflow runs it: asks GitHub what the pull
 // request is now, and passes or fails (see gate.ts). It runs in GitHub Actions
 // only, with plain Node and nothing installed.
 import { randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
-import { decide, MOST_FILES_LISTED, RELEASE_LABEL } from "./gate.ts";
+import { decide, MOST_FILES_LISTED } from "./gate.ts";
+import { type History, RELEASE_LABEL } from "./release.ts";
 import type { ChangedFile } from "./risk-tier.ts";
 
-type Payload = {
-  action: string;
-  label?: { name: string };
-  changes?: { base?: unknown };
-  pull_request: { number: number; head: { sha: string } };
-};
+type Payload = { pull_request: { number: number; head: { sha: string } } };
 type PullRequestAnswer = {
   // There's no `repo` when a fork was deleted.
-  head: { sha: string; repo: { full_name: string } | null };
+  head: { sha: string; ref: string; repo: { full_name: string } | null };
   base: { repo: { full_name: string } };
   changed_files: number;
   labels: { name: string }[];
 };
 type FileAnswer = { filename: string; status: ChangedFile["status"]; previous_filename?: string };
-type CheckRunsAnswer = { check_runs: { conclusion: string | null }[] };
+type EventAnswer = { event: string; created_at: string; label?: { name: string } };
+type ActivityAnswer = { timestamp: string; before: string; after: string };
 
-const FILES_A_PAGE = 100;
+const PER_PAGE = 100;
 
-const payload = JSON.parse(readFileSync(env("GITHUB_EVENT_PATH"), "utf8")) as Payload;
-const { number, head } = payload.pull_request;
+// Nothing else of the event is used: it can be older than what the pull request
+// is now, and a re-run replays it.
+const { number, head: checked } = (JSON.parse(readFileSync(env("GITHUB_EVENT_PATH"), "utf8")) as Payload).pull_request;
 
+// In this order, so that what changes meanwhile shows: a push while the files
+// are read gives the pull request another commit, and a later one gives the
+// branch a push that isn't the commit's.
 const files = await changedFiles();
-const { check_runs: earlier } = await get<CheckRunsAnswer>(`commits/${head.sha}/check-runs?check_name=${env("GITHUB_JOB")}&status=completed&filter=all&per_page=100`);
-// Last, so that a push while the files were being read shows.
-const pullRequest = await get<PullRequestAnswer>(`pulls/${number}`);
+const { head, base, changed_files: fileCount, labels } = await get<PullRequestAnswer>(`pulls/${number}`);
+const events = await recordedEvents();
+const pushes = head.repo ? await pushesTo(head.repo.full_name, head.ref) : [];
 
-const { passes, takeLabelOff, summary } = decide(
-  { action: payload.action, label: payload.label?.name, baseChanged: payload.changes?.base !== undefined, headSha: head.sha },
-  {
-    headSha: pullRequest.head.sha,
-    fromFork: pullRequest.head.repo?.full_name !== pullRequest.base.repo.full_name,
-    files,
-    fileCount: pullRequest.changed_files,
-    labels: pullRequest.labels.map(({ name }) => name),
-    passedBefore: earlier.some(({ conclusion }) => conclusion === "success"),
-  },
-);
+const { passes, takeLabelOff, summary } = decide(checked.sha, {
+  headSha: head.sha,
+  fromFork: head.repo?.full_name !== base.repo.full_name,
+  files,
+  fileCount,
+  labels: labels.map(({ name }) => name),
+  events,
+  pushes,
+});
 
 appendFileSync(env("GITHUB_STEP_SUMMARY"), summary);
 // In the log too, which `gh run view --log` shows. Actions takes commands from
@@ -58,11 +57,29 @@ if (takeLabelOff) {
 process.exitCode = passes ? 0 : 1;
 
 async function changedFiles(): Promise<ChangedFile[]> {
-  const files: ChangedFile[] = [];
+  const files = await everyPage<FileAnswer>(`pulls/${number}/files`, MOST_FILES_LISTED);
+  return files.map(({ filename, status, previous_filename }) => ({ path: filename, status, previousPath: previous_filename }));
+}
+
+async function recordedEvents(): Promise<History["events"]> {
+  const events = await everyPage<EventAnswer>(`issues/${number}/events`);
+  return events.map(({ event, created_at, label }) => ({ event, at: Date.parse(created_at), label: label?.name }));
+}
+
+/** The latest pushes to the branch, which are in the activity of the repo it's in. None if GitHub doesn't show a fork's. */
+async function pushesTo(repo: string, branch: string): Promise<History["pushes"]> {
+  const response = await call("GET", `activity?ref=${encodeURIComponent(`refs/heads/${branch}`)}&per_page=${PER_PAGE}`, repo);
+  if (repo !== env("GITHUB_REPOSITORY") && [403, 404].includes(response.status)) return [];
+  if (!response.ok) throw await refusal(response);
+  return ((await response.json()) as ActivityAnswer[]).map(({ timestamp, before, after }) => ({ at: Date.parse(timestamp), before, after }));
+}
+
+async function everyPage<Item>(path: string, most = Infinity): Promise<Item[]> {
+  const items: Item[] = [];
   for (let page = 1; ; page++) {
-    const answer = await get<FileAnswer[]>(`pulls/${number}/files?per_page=${FILES_A_PAGE}&page=${page}`);
-    files.push(...answer.map(({ filename, status, previous_filename }) => ({ path: filename, status, previousPath: previous_filename })));
-    if (answer.length < FILES_A_PAGE || files.length >= MOST_FILES_LISTED) return files;
+    const answer = await get<Item[]>(`${path}?per_page=${PER_PAGE}&page=${page}`);
+    items.push(...answer);
+    if (answer.length < PER_PAGE || items.length >= most) return items;
   }
 }
 
@@ -72,8 +89,8 @@ async function get<Answer>(path: string): Promise<Answer> {
   return (await response.json()) as Answer;
 }
 
-function call(method: string, path: string): Promise<Response> {
-  return fetch(`${env("GITHUB_API_URL")}/repos/${env("GITHUB_REPOSITORY")}/${path}`, {
+function call(method: string, path: string, repo = env("GITHUB_REPOSITORY")): Promise<Response> {
+  return fetch(`${env("GITHUB_API_URL")}/repos/${repo}/${path}`, {
     method,
     headers: { accept: "application/vnd.github+json", authorization: `Bearer ${env("GITHUB_TOKEN")}`, "x-github-api-version": "2022-11-28" },
   });

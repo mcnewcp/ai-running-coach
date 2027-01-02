@@ -1,9 +1,9 @@
 // `npm run risk-tier`: the Risk Tier that a pull request from this branch would
 // have, and the files that set it. It goes by the commits since the branch left
-// `origin/main` and by the tiers file there, as the merge gate does. It changes
+// `origin/main` and by the tiers file there, as the Merge Gate does. It changes
 // nothing and decides nothing: on a pull request, the gate has the last word.
 import { execFileSync } from "node:child_process";
-import { type ChangedFile, type LowTier, riskTier, TIERS_FILE } from "./risk-tier.ts";
+import { type ChangedFile, lineFor, type LowTier, lowTierIn, riskTier, TIERS_FILE } from "./risk-tier.ts";
 
 const MAIN = "origin/main";
 
@@ -27,8 +27,8 @@ function changedFiles(): ChangedFile[] {
 /** The low tier as it is on `main`, or nothing if `main` has no tiers file yet. */
 function lowOnMain(): LowTier | undefined {
   if (git("ls-tree", "--full-tree", MAIN, TIERS_FILE) === "") return undefined;
-  return (JSON.parse(git("show", `${MAIN}:${TIERS_FILE}`)) as { low: LowTier }).low;
+  return lowTierIn(git("show", `${MAIN}:${TIERS_FILE}`));
 }
 
 const { tier, setBy } = riskTier(changedFiles(), lowOnMain());
-console.log([`Risk Tier: ${tier}`, ...setBy.map(({ path, because }) => `- ${path}: ${because}`)].join("\n"));
+console.log([`Risk Tier: ${tier}`, ...setBy.map((reason) => `- ${lineFor(reason)}`)].join("\n"));
