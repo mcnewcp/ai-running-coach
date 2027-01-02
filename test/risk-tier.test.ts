@@ -43,7 +43,6 @@ describe("the high tier", () => {
     ["the service", "service/cli.ts"],
     ["the backup", "service/backup.ts"],
     ["a migration", "migrations/0001_programs_phases.sql"],
-    ["the Coaching Framework", "CLAUDE.md"],
     ["its resources", "resources/nutrition-guidance.md"],
     ["the acceptance code", "acceptance/run.ts"],
     ["the acceptance code's expectations", "acceptance/expectations/record.ts"],
@@ -87,6 +86,12 @@ describe("whatever folder it's in", () => {
 
   it("the tiers file is high", () => {
     for (const change of [added, modified]) high(change("merge-gate/risk-tiers.json"), "defines the Risk Tiers");
+  });
+
+  it("a CLAUDE.md is high: the Coaching Framework, and any other that Claude Code would follow", () => {
+    for (const path of ["CLAUDE.md", "docs/CLAUDE.md", "test/CLAUDE.md", ".claude/skills/org-tdd/CLAUDE.md"]) {
+      for (const change of [added, modified]) high(change(path), "instructions that Claude Code follows");
+    }
   });
 
   it("a changed Acceptance Scenario or starting point is high", () => {

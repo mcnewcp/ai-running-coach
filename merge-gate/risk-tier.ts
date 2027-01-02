@@ -58,6 +58,7 @@ function tierOf({ path, status, previousPath }: ChangedFile, low: LowTier): { ti
   if (status === "renamed") return high(`renamed from ${previousPath}`);
   if (status !== "added" && status !== "modified") return high(`neither added nor modified, but ${status}`);
   if (path === TIERS_FILE) return high("defines the Risk Tiers");
+  if (posix.basename(path) === "CLAUDE.md") return high("instructions that Claude Code follows");
   if (status !== "added" && matches(path, LOW_ONLY_IF_NEW)) return high("only a new Acceptance Scenario or starting point is low");
   const covered = Object.entries(low).find(([, patterns]) => matches(path, patterns));
   return covered ? { tier: "low", because: covered[0] } : high("not listed as low");
