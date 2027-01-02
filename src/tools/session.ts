@@ -77,10 +77,10 @@ export function registerSessionTools(server: McpServer, stores: Stores, clock: C
       try {
         return structured({ ...(await getCoachingContext(stores, now, timezone)), backupWarning: warning });
       } catch (error) {
-        if (warning === null) throw error;
         // The runner who is least set up still has to hear about their backup.
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`${warning}\n\n${reason}`, { cause: error });
+        // It stays the same error, so a DomainError is still one and a bug still isn't.
+        if (warning !== null && error instanceof Error) error.message = `${warning}\n\n${error.message}`;
+        throw error;
       }
     },
   );
