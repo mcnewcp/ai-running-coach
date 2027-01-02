@@ -3,10 +3,9 @@
 // `origin/main` and by the tiers file there, as the merge gate does. It changes
 // nothing and decides nothing: on a pull request, the gate has the last word.
 import { execFileSync } from "node:child_process";
-import { type ChangedFile, type LowTier, riskTier } from "./risk-tier.ts";
+import { type ChangedFile, type LowTier, riskTier, TIERS_FILE } from "./risk-tier.ts";
 
 const MAIN = "origin/main";
-const TIERS_FILE = "merge-gate/risk-tiers.json";
 
 const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", maxBuffer: Infinity });
 

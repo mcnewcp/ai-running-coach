@@ -16,7 +16,8 @@ Copied from [mattpocock/skills](https://github.com/mattpocock/skills) at commit 
 - Specs and tickets are cut down to what their readers use. The owner reads a spec down to Out of Scope and never a ticket.
   - `org-to-spec` has no User Stories or Further Notes, puts Out of Scope above the two sections for agents, and decides the test seams without asking the owner. The planner still lists who and what the change touches, without publishing the list.
   - `org-to-tickets` writes tickets that point at the spec's decisions and don't restate them, doesn't quiz the owner on the breakdown, and publishes no tickets for a spec that is one slice. `org-implement-spec` builds such a spec as one piece.
+- Pull requests follow their Risk Tier, by the rules in `docs/agents/merging.md`. `org-pr` and `org-implement-spec` turn on auto-merge for a low tier only, `org-implement-spec` runs one review for a low tier and three for a high one, and `org-squash-merge` leaves a high tier's merge to the owner.
 
 ## Updating
 
-Diff upstream between the commit above and the new one, apply what's wanted to these files, keep the local changes, and update the commit above. `docs/agents/*.md` are copies of the templates in upstream's `setup-matt-pocock-skills`, from the same commit, unedited but for what `ready-for-agent` means for a spec, in `triage-labels.md`, and the skills' names in `domain.md`.
+Diff upstream between the commit above and the new one, apply what's wanted to these files, keep the local changes, and update the commit above. `docs/agents/merging.md` is our own. The other `docs/agents/*.md` are copies of the templates in upstream's `setup-matt-pocock-skills`, from the same commit, unedited but for what `ready-for-agent` means for a spec and who adds `owner-approved`, in `triage-labels.md`, and the skills' names in `domain.md`.

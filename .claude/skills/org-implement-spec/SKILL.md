@@ -42,17 +42,19 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency.
 
-7. Once all tickets are complete, review the integration branch against the commit it started from. Use one **reviewer subagent** per review, in parallel: one calls the Skill tool with `org-spec-review`, the other with `code-review`. They report to you and post nothing.
+7. Once all tickets are complete, find the integration branch's Risk Tier: on that branch, `git fetch origin main && npm run risk-tier`. A spec with Acceptance Scenarios is high whatever that says. Then review the branch against the commit it started from, with one **reviewer subagent** per review. They report to you and post nothing.
+   - **Low**: one calls the Skill tool with `code-review`. That's the only review: skip step 9.
+   - **High**: in parallel, one calls it with `org-spec-review` and the other with `code-review`.
 
-8. Decide which findings to fix. Weigh each against the spec and the code, and for any you leave, have a reason you would put in the PR. Hand everything you're fixing to a single fresh **implementer subagent**, and merge its work as in step 5. If the fixes were more than small, review them again the same way. Carry on until you would merge the branch yourself.
+8. Decide which findings to fix. Weigh each against the spec and the code, and for any you leave, have a reason you would put in the PR. Hand everything you're fixing to a single fresh **implementer subagent**, and merge its work as in step 5. If the fixes were more than small, review them again the same way. Carry on until you would merge the branch yourself. If a low tier has become high, it gets the reviews of a high one.
 
-9. Then have a **reviewer subagent** call the Skill tool with `security-review` on the integration branch, and deal with its findings as in step 8.
+9. For a high tier, then have a **reviewer subagent** call the Skill tool with `security-review` on the integration branch, and deal with its findings as in step 8.
 
 10. If a ticket leaves steps that only the human can perform (privileged commands, logins, checks on their own devices), have a subagent call the Skill tool with `org-wizard` and turn them into a script the human runs. Don't hand over a list of steps to follow. Keep the script, and anything else that describes the human's machine, out of the repo.
 
-11. Only now open the PR, as a draft (`gh pr create --draft`). It stays one until step 12 says otherwise. A subagent calls the Skill tool with `org-pr` to write its body, which says in a few lines which reviews ran, what was fixed, and what was left and why. Don't post the reviews' reports on the PR or the tickets: they were for you, and the human shouldn't have to read them. Watch the PR's checks, and have a subagent fix any that fail.
+11. Only now open the PR, as a draft (`gh pr create --draft`). It stays one until step 12 says otherwise. A subagent calls the Skill tool with `org-pr` to write its body, which says in a few lines which reviews ran, what was fixed, and what was left and why. Don't post the reviews' reports on the PR or the tickets: they were for you, and the human shouldn't have to read them. Watch the PR's checks, and have a subagent fix any that fail. The merge gate is the exception: on a high tier it fails until the owner releases the PR, so leave it, and don't wait for it below. If it says high and you reviewed the branch as low, run the reviews that are missing.
 
-12. Once the checks are green, verify the PR's head commit. If the spec says that it needs no scenarios, skip this and mark the PR ready (`gh pr ready`). Otherwise:
+12. Once the checks are green, verify the PR's head commit. If the spec says that it needs no scenarios, skip this, mark the PR ready (`gh pr ready`), and turn on auto-merge if the merge gate says low, as `docs/agents/merging.md` says. Otherwise auto-merge stays off, and:
    - Make a clean worktree at that commit, and start a fresh **verifier subagent** there that calls the Skill tool with `org-verify`. Give it the worktree, the commit and the spec's issue number for its scenarios, and **nothing about how the work was done**.
    - Have another subagent post the Acceptance Report on the PR, passed or not, as the `org-verify` skill says.
    - **Every scenario passed**: have a fresh subagent post the Walkthrough on the spec's issue, as the `org-verify` skill says, and mark the PR ready.
@@ -66,4 +68,4 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 14. Clean up all subagent worktrees, the verifiers' too.
 
-15. Report to the owner in a few lines: what's ready, a link to the Walkthrough, and a link to the PR for them to merge. Bring them at most two decisions, each with its options and your recommendation, and only ones about what gets built. Choices about how it's built are yours: they go in the PR's body, not to the owner.
+15. Report to the owner in a few lines: what's ready, a link to the Walkthrough, a link to the PR, and whether it merged by itself or waits for them. If it waits, say what made it high, and that they add the label `owner-approved` and merge it. You do neither. Bring them at most two decisions, each with its options and your recommendation, and only ones about what gets built. Choices about how it's built are yours: they go in the PR's body, not to the owner.

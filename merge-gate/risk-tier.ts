@@ -24,7 +24,7 @@ export type RiskTier = {
 /** The low tier's path patterns, by what they cover. `*` and `**` don't match a name that starts with a dot. */
 export type LowTier = Record<string, string[]>;
 
-const TIERS_FILE = "merge-gate/risk-tiers.json";
+export const TIERS_FILE = "merge-gate/risk-tiers.json";
 
 /** Where a file is low only if it's new: a changed one may expect less of the coach than the owner approved. */
 const LOW_ONLY_IF_NEW = ["acceptance/scenarios/**", "acceptance/starting-points/**"];
