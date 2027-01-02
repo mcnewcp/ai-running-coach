@@ -1,6 +1,6 @@
 # Sorts every pull request to main into a Risk Tier, and holds a high-tier one
 # until it carries the label `owner-approved`. See merge-gate/.
-name: Merge gate
+name: Merge Gate
 
 on:
   # For this event GitHub takes the workflow, and what it checks out, from main,

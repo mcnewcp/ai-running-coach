@@ -9,28 +9,32 @@ export const RELEASE_LABEL = "owner-approved";
 
 /** What GitHub recorded about a pull request and its branch, with times in milliseconds. */
 export type History = {
-  headSha: string;
   /** The pull request's issue events, oldest first. */
   events: { at: number; event: string; label?: string }[];
-  /** What happened to its branch, newest first, as GitHub's repository activity has it. The commit is all zeros before the branch was there and after it's gone. */
-  pushes: { at: number; before: string; after: string }[];
+  /** What happened to its branch, newest first: pushes, and making, deleting and restoring it. The commit is all zeros before the branch was there and after it's gone. */
+  activity: { at: number; before: string; after: string }[];
 };
 
-/** Whether the label counts, and if it's known not to, why. */
-export type Release = { counts: boolean; stale?: string };
+/** Whether the label counts, doesn't any more, or GitHub's records don't say. */
+export type Release =
+  | { state: "counts" }
+  | { state: "stale"; because: string }
+  | { state: "can't tell"; because: "nothing is shown of the branch" | "something isn't shown yet" | "two times are the same" };
 
-/** What to make of the label, which is on the pull request. If GitHub's times don't settle it, it doesn't count and isn't stale. */
-export function releaseIn(history: History): Release {
+/** What to make of the label, which is on the pull request. */
+export function releaseIn(headSha: string, history: History): Release {
   const putOn = labelPutOnAt(history);
-  const arrived = newestCommitArrivedAt(history);
+  const arrived = newestCommitArrivedAt(headSha, history);
   // GitHub changes the base by itself when that branch is merged and deleted.
   const newBase = history.events.findLast(({ event }) => event === "base_ref_changed" || event === "automatic_base_change_succeeded")?.at;
 
-  if (putOn === undefined) return { counts: false };
-  if (arrived !== undefined && putOn < arrived) return { counts: false, stale: "the newest commit arrived after it was put on" };
-  if (newBase !== undefined && putOn < newBase) return { counts: false, stale: "the base branch changed after it was put on" };
-  // GitHub's times are in whole seconds, so two can be the same.
-  return { counts: arrived !== undefined && putOn > arrived && (newBase === undefined || putOn > newBase) };
+  if (history.activity.length === 0) return { state: "can't tell", because: "nothing is shown of the branch" };
+  if (putOn !== undefined && arrived !== undefined && putOn < arrived) return { state: "stale", because: "the newest commit arrived after it was put on" };
+  if (putOn !== undefined && newBase !== undefined && putOn < newBase) return { state: "stale", because: "the base branch changed after it was put on" };
+  if (putOn === undefined || arrived === undefined) return { state: "can't tell", because: "something isn't shown yet" };
+  // GitHub's times are in whole seconds.
+  if (putOn === arrived || putOn === newBase) return { state: "can't tell", because: "two times are the same" };
+  return { state: "counts" };
 }
 
 function labelPutOnAt({ events }: History): number | undefined {
@@ -38,10 +42,10 @@ function labelPutOnAt({ events }: History): number | undefined {
   return last?.event === "labeled" ? last.at : undefined;
 }
 
-/** When the newest commit became the pull request's, if GitHub's list of pushes ends with that commit. */
-function newestCommitArrivedAt({ headSha, events, pushes }: History): number | undefined {
+/** When the newest commit became the pull request's, if the branch's activity starts with that commit. */
+function newestCommitArrivedAt(headSha: string, { events, activity }: History): number | undefined {
   let pushed: number | undefined;
-  for (const { at, before, after } of pushes) {
+  for (const { at, before, after } of activity) {
     if (after === headSha) {
       pushed = at;
       if (!isNoCommit(before)) break;

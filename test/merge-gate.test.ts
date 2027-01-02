@@ -10,12 +10,13 @@ const SERVER: ChangedFile = { path: "src/server.ts", status: "modified" };
 /** A pull request whose newest commit, "b", was pushed at 10. */
 const pullRequest = (files: ChangedFile[], rest: Partial<PullRequest> = {}): PullRequest => ({
   headSha: "b",
+  base: "main",
   fromFork: false,
   files,
   fileCount: files.length,
   labels: [],
   events: [],
-  pushes: [push(10, "a", "b"), push(1, NONE, "a")],
+  activity: [push(10, "a", "b"), push(1, NONE, "a")],
   ...rest,
 });
 
@@ -67,6 +68,12 @@ describe("a high-tier pull request", () => {
     expect(summary).toContain("Released");
     expect(summary).not.toContain("Held");
   });
+
+  it("has a summary that names the commit it was released at", () => {
+    const headSha = "0123456789abcdef0123456789abcdef01234567";
+    const { summary } = decide(headSha, pullRequest([SERVER], { ...released, headSha, activity: [push(10, "a", headSha)] }));
+    expect(summary).toContain("commit `0123456`");
+  });
 });
 
 describe("a release", () => {
@@ -76,14 +83,14 @@ describe("a release", () => {
 
   it("ends when a commit arrives after it, and the label comes off", () => {
     const { summary, ...decision } = decide("b", pullRequest([SERVER], labelled(putOn(5))));
-    expect(decision).toEqual(held);
+    expect(decision).toMatchObject(held);
     expect(summary).toContain("Held");
     expect(summary).toContain("the newest commit arrived after it was put on");
   });
 
   it("ends when a push goes back to a commit that it was for", () => {
-    const pushes = [push(30, "c", "b"), push(25, "b", "c"), push(10, "a", "b")];
-    expect(decide("b", pullRequest([SERVER], { ...released, pushes }))).toMatchObject(held);
+    const activity = [push(30, "c", "b"), push(25, "b", "c"), push(10, "a", "b")];
+    expect(decide("b", pullRequest([SERVER], { ...released, activity }))).toMatchObject(held);
   });
 
   it("ends on a low-tier pull request too, which passes all the same", () => {
@@ -98,7 +105,7 @@ describe("a release", () => {
   it("ends when the base branch changes, since that changes what would be merged", () => {
     for (const event of ["base_ref_changed", "automatic_base_change_succeeded"]) {
       const { summary, ...decision } = decide("b", pullRequest([SERVER], labelled(putOn(20), happened(21, event))));
-      expect(decision).toEqual(held);
+      expect(decision).toMatchObject(held);
       expect(summary).toContain("the base branch changed after it was put on");
       expect(decide("b", pullRequest([SERVER], labelled(happened(19, event), putOn(20))))).toMatchObject(counts);
     }
@@ -107,33 +114,41 @@ describe("a release", () => {
   it("stays through closing and reopening, and through deleting the branch and restoring it", () => {
     const events = [putOn(20), happened(21, "closed"), happened(30, "reopened")];
     expect(decide("b", pullRequest([SERVER], labelled(...events)))).toMatchObject(counts);
-    const pushes = [push(29, NONE, "b"), push(22, "b", NONE), push(10, "a", "b")];
-    expect(decide("b", pullRequest([SERVER], { ...labelled(...events), pushes }))).toMatchObject(counts);
+    const activity = [push(29, NONE, "b"), push(22, "b", NONE), push(10, "a", "b")];
+    expect(decide("b", pullRequest([SERVER], { ...labelled(...events), activity }))).toMatchObject(counts);
   });
 
   it("ends when the pull request is reopened with a commit that was pushed while it was closed", () => {
-    const pushes = [push(25, "a", "b"), push(1, NONE, "a")];
+    const activity = [push(25, "a", "b"), push(1, NONE, "a")];
     // While it's closed, the pull request still shows the commit it had.
     for (const label of [putOn(20), putOn(27)]) {
       const events = [happened(22, "closed"), happened(30, "reopened"), label].sort((a, b) => a.at - b.at);
-      expect(decide("b", pullRequest([SERVER], { ...labelled(...events), pushes }))).toMatchObject(held);
+      expect(decide("b", pullRequest([SERVER], { ...labelled(...events), activity }))).toMatchObject(held);
     }
-    expect(decide("b", pullRequest([SERVER], { ...labelled(happened(22, "closed"), happened(30, "reopened"), putOn(31)), pushes }))).toMatchObject(counts);
+    expect(decide("b", pullRequest([SERVER], { ...labelled(happened(22, "closed"), happened(30, "reopened"), putOn(31)), activity }))).toMatchObject(counts);
   });
 
   it.each([
-    ["GitHub doesn't list the newest commit's push yet", { ...released, pushes: [push(1, NONE, "a")] }],
-    ["GitHub lists a later push than the newest commit's", { ...released, pushes: [push(30, "b", "c"), push(10, "a", "b")] }],
-    ["GitHub lists no pushes", { ...released, pushes: [] }],
+    ["GitHub doesn't list the newest commit's push yet", { ...released, activity: [push(1, NONE, "a")] }],
+    ["GitHub lists a later push than the newest commit's", { ...released, activity: [push(30, "b", "c"), push(10, "a", "b")] }],
     ["GitHub doesn't say when the label was put on", labelled()],
     ["GitHub says last that the label was taken off", labelled(putOn(20), takenOff(21))],
     ["the label and the commit came in the same second", labelled(putOn(10))],
     ["the label and a new base came in the same second", labelled(putOn(20), happened(20, "base_ref_changed"))],
   ])("doesn't count, but the label stays, when %s", (_, state) => {
     const { summary, ...decision } = decide("b", pullRequest([SERVER], state));
-    expect(decision).toEqual(cannotTell);
+    expect(decision).toMatchObject(cannotTell);
     expect(summary).toContain("can't tell");
-    expect(summary).toContain("put it on again");
+    expect(summary).toContain("the product owner takes the label off and puts it on again");
+  });
+
+  it("can't be made when GitHub shows nothing of the branch, and the summary says what to do instead", () => {
+    const { summary, ...decision } = decide("b", pullRequest([SERVER], { ...released, activity: [] }));
+    expect(decision).toMatchObject(cannotTell);
+    expect(summary).toContain("can't be released");
+    expect(summary).toContain("open a new pull request");
+    // Neither would do anything.
+    expect(summary).not.toMatch(/Held|put/);
   });
 });
 
@@ -141,8 +156,20 @@ describe("a pull request that changed while the gate ran", () => {
   it("fails on the old commit, and leaves the label to the new commit's own run", () => {
     for (const files of [[DOC], [SERVER]]) {
       const { summary, ...decision } = decide("b", pullRequest(files, { ...labelled(putOn(5)), headSha: "c" }));
-      expect(decision).toEqual({ passes: false, takeLabelOff: false });
+      expect(decision).toEqual({ passes: false, takeLabelOff: false, readAgain: false });
       expect(summary).toContain("newer commit");
+    }
+  });
+});
+
+describe("a pull request that now goes to another branch than `main`", () => {
+  it("fails whatever it changes, and leaves its label alone", () => {
+    for (const files of [[DOC], [SERVER]]) {
+      for (const label of [{}, released, labelled(putOn(5))]) {
+        const { summary, ...decision } = decide("b", pullRequest(files, { ...label, base: "other" }));
+        expect(decision).toEqual({ passes: false, takeLabelOff: false, readAgain: false });
+        expect(summary).toContain("doesn't go to `main` any more");
+      }
     }
   });
 });

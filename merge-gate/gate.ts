@@ -1,13 +1,19 @@
 // What the Merge Gate decides about a pull request: whether its check passes,
 // whether the label that released it comes off, and what the check says.
-import { type History, RELEASE_LABEL, releaseIn } from "./release.ts";
+import { type History, type Release, RELEASE_LABEL, releaseIn } from "./release.ts";
 import { type ChangedFile, lineFor, type RiskTier, riskTier } from "./risk-tier.ts";
 
 /** How many files GitHub lists for a pull request at most. */
 export const MOST_FILES_LISTED = 3000;
 
+/** The branch whose pull requests the gate decides about. */
+const BASE = "main";
+
 /** What the pull request is now, which may be later than the event that started the run. */
 export type PullRequest = History & {
+  headSha: string;
+  /** The branch it goes to. */
+  base: string;
   fromFork: boolean;
   files: ChangedFile[];
   /** How many files the pull request itself says it changes. */
@@ -15,7 +21,13 @@ export type PullRequest = History & {
   labels: string[];
 };
 
-export type Decision = { passes: boolean; takeLabelOff: boolean; summary: string };
+export type Decision = {
+  passes: boolean;
+  takeLabelOff: boolean;
+  /** Whether GitHub may only be late to show something, and the answer another one if it's asked again. */
+  readAgain: boolean;
+  summary: string;
+};
 
 /** What the check on the commit `checkedSha` says. */
 export function decide(checkedSha: string, pullRequest: PullRequest): Decision {
@@ -23,23 +35,30 @@ export function decide(checkedSha: string, pullRequest: PullRequest): Decision {
 
   // The newer commit has a run of its own, which decides about it and the label.
   if (pullRequest.headSha !== checkedSha) {
-    return { passes: false, takeLabelOff: false, summary: summaryOf(tier, lines, "This check is for an old commit. The pull request has a newer commit, with a check of its own.") };
+    return { passes: false, takeLabelOff: false, readAgain: false, summary: summaryOf(tier, lines, "This check is for an old commit. The pull request has a newer commit, with a check of its own.") };
+  }
+  // The label is for what would be merged into main. Going back there ends it.
+  if (pullRequest.base !== BASE) {
+    return { passes: false, takeLabelOff: false, readAgain: false, summary: summaryOf(tier, lines, `This check is only for pull requests to \`${BASE}\`, and this one doesn't go to \`${BASE}\` any more.`) };
   }
 
-  const release = pullRequest.labels.includes(RELEASE_LABEL) ? releaseIn(pullRequest) : undefined;
-  const passes = tier === "low" || release?.counts === true;
-  const verdict =
-    tier === "low"
-      ? "It merges without the product owner once its other checks pass."
-      : passes
-        ? `Released: the product owner put the label \`${RELEASE_LABEL}\` on it.`
-        : `Held for the product owner, who releases it by putting the label \`${RELEASE_LABEL}\` on it. Nobody else puts it on.`;
-  const note = release?.stale
-    ? `The gate took the label \`${RELEASE_LABEL}\` off: ${release.stale}.`
-    : !passes && release
-      ? "It carries the label, but the gate can't tell whether that was put on after the newest commit arrived and the base branch last changed. If it was, take it off and put it on again."
-      : undefined;
-  return { passes, takeLabelOff: release?.stale !== undefined, summary: summaryOf(tier, lines, verdict, note) };
+  const release = pullRequest.labels.includes(RELEASE_LABEL) ? releaseIn(pullRequest.headSha, pullRequest) : undefined;
+  const passes = tier === "low" || release?.state === "counts";
+  const takeLabelOff = release?.state === "stale";
+  const note = takeLabelOff ? `The gate took the label \`${RELEASE_LABEL}\` off: ${release.because}.` : undefined;
+  const readAgain = release?.state === "can't tell" && release.because !== "two times are the same";
+  return { passes, takeLabelOff, readAgain, summary: summaryOf(tier, lines, ...verdictOn(tier, release, checkedSha), note) };
+}
+
+function verdictOn(tier: RiskTier, release: Release | undefined, sha: string): string[] {
+  if (tier === "low") return ["It merges without the product owner once its other checks pass."];
+  if (release?.state === "counts") return [`Released: the product owner put the label \`${RELEASE_LABEL}\` on it, at commit \`${sha.slice(0, 7)}\`.`];
+  const held = `Held for the product owner, who releases it by putting the label \`${RELEASE_LABEL}\` on it. Nobody else puts it on.`;
+  if (release?.state !== "can't tell") return [held];
+  if (release.because === "nothing is shown of the branch") {
+    return [`This pull request can't be released: GitHub doesn't show when its commits arrived, so the label \`${RELEASE_LABEL}\` never counts. Instead, the product owner can push its commits to a branch in this repo and open a new pull request.`];
+  }
+  return [held, "It carries the label, but the gate can't tell whether that was put on after the newest commit arrived and the base branch last changed. To release it, the product owner takes the label off and puts it on again. Nobody else does."];
 }
 
 /** The tier, with the rules that go by the pull request rather than by its files, and what set it. */
