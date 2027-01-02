@@ -13,6 +13,9 @@ Copied from [mattpocock/skills](https://github.com/mattpocock/skills) at commit 
   - `org-to-spec` has an Acceptance Scenarios section in its template, and applies `ready-for-agent` only once the owner has approved the scenarios.
   - `org-to-tickets` has each ticket name the scenarios it makes pass, and holds back `ready-for-agent` from the tickets while the spec doesn't have it.
   - `org-implement-spec` asks the owner before any code is written if the spec's scenarios are missing or not approved. Implementers write the files of the scenarios their ticket names, expecting no less than the spec, and never loosen one. It opens the pull request as a draft, runs `org-verify` after the reviews, posts the Acceptance Report on the pull request, and marks the pull request ready only if every scenario passed, with the Walkthrough posted on the spec's issue for the owner. After two failed attempts at the same scenario it stops and reports to the owner. A ticket stays open if a scenario it names didn't pass.
+- Specs and tickets are cut down to what their readers use. The owner reads a spec down to Out of Scope and never a ticket.
+  - `org-to-spec` has no User Stories or Further Notes, puts Out of Scope above the two sections for agents, and decides the test seams without asking the owner. The planner still lists who and what the change touches, without publishing the list.
+  - `org-to-tickets` writes tickets that point at the spec's decisions and don't restate them, doesn't quiz the owner on the breakdown, and publishes no tickets for a spec that is one slice. `org-implement-spec` builds such a spec as one piece.
 
 ## Updating
 

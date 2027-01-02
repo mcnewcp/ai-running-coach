@@ -14,11 +14,13 @@ The issue tracker is described in `docs/agents/issue-tracker.md` and the triage 
 
 2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
 
-Check with the user that these seams match their expectations.
+The seams are your decision, and they go in Testing Decisions. Don't ask the owner about them.
 
-3. Write the spec using the template below, Acceptance Scenarios included, then publish it to the project issue tracker, without the `ready-for-agent` triage label.
+3. List for yourself everyone the change touches and every case it has to handle: the runner in each situation, the coach, whoever maintains the code. Each one has to end up in an Acceptance Scenario, an Implementation Decision or Out of Scope. Don't publish the list: nobody reads it, and it would say everything twice.
 
-4. Show the user, who is the product owner, the Acceptance Scenarios, and ask them to approve them, or to agree that the spec needs none. Change the spec until they do. Then apply the `ready-for-agent` label - no need for additional triage. No code is written before that. If the scenarios change later, take the label off until they have approved the change.
+4. Write the spec using the template below, then publish it to the project issue tracker, without the `ready-for-agent` triage label. The owner reads the spec down to Out of Scope, and agents read all of it, so nothing the owner has to know goes below that.
+
+5. Show the user, who is the product owner, the Acceptance Scenarios, and ask them to approve them, or to agree that the spec needs none. Bring them at most two other decisions, each with its options and your recommendation, and only ones about what gets built. Change the spec until they approve. Then apply the `ready-for-agent` label - no need for additional triage. No code is written before that. If the scenarios change later, take the label off until they have approved the change.
 
 <spec-template>
 
@@ -29,18 +31,6 @@ The problem that the user is facing, from the user's perspective.
 ## Solution
 
 The solution to the problem, from the user's perspective.
-
-## User Stories
-
-A LONG, numbered list of user stories. Each user story should be in the format of:
-
-1. As an <actor>, I want a <feature>, so that <benefit>
-
-<user-story-example>
-1. As a mobile bank customer, I want to see balance on my accounts, so that I can make better informed decisions about my spending
-</user-story-example>
-
-This list of user stories should be extremely extensive and cover all aspects of the feature.
 
 ## Acceptance Scenarios
 
@@ -61,9 +51,13 @@ If the spec changes nothing the runner experiences, write "None: this changes no
 
 "Must be true afterwards" is about what can be checked: the Athlete Record, the documents, the tools the coach called, and what the coach said. A statement about the record or a document that takes judgement, such as "the note has nothing the runner didn't say", may be there too: it's judged by a model that's shown that part of it.
 
+## Out of Scope
+
+What the owner might expect from this spec and won't get, in a line each.
+
 ## Implementation Decisions
 
-A list of implementation decisions that were made. This can include:
+This section and the next are for the agents that build and review the work. A list of implementation decisions that were made, each starting with a short name in bold, so that a ticket can point at it. Leave out the reasoning unless an implementer would otherwise undo the decision. This can include:
 
 - The modules that will be built/modified
 - The interfaces of those modules that will be modified
@@ -85,12 +79,6 @@ A list of testing decisions that were made. Include:
 - Which modules will be tested
 - Prior art for the tests (i.e. similar types of tests in the codebase)
 
-## Out of Scope
-
-A description of the things that are out of scope for this spec.
-
-## Further Notes
-
-Any further notes about the feature.
+If the whole spec is one vertical slice that fits in a single fresh context window, end this section with the line "**One piece:** no tickets." Such a spec is built straight from the spec, and `org-to-tickets` isn't run on it.
 
 </spec-template>

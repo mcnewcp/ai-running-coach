@@ -4,13 +4,15 @@ description: "Implement the result of /org-to-spec and /org-to-tickets in code."
 disable-model-invocation: true
 ---
 
-You have been provided a spec. This spec should have tickets associated with it, describing how to implement the spec.
+You have been provided a spec. It has tickets associated with it, which divide the spec into slices, unless its Testing Decisions end with "One piece: no tickets".
 
 The issue tracker is described in `docs/agents/issue-tracker.md`.
 
 The goal is the entire spec implemented on a single **integration branch**, with every ticket resolved the way the issue tracker closes work.
 
 The PR and its comments are where the agents work, and the owner doesn't read them. The owner reads the Walkthrough on the spec's issue, and your report at the end. Don't address the owner on the PR.
+
+Everything to build is in the spec: its Implementation Decisions and Testing Decisions are the requirements. A ticket only says which slice of them it is, so every implementer reads both.
 
 The tickets are not a list of steps. They are a **task graph** with blocking relationships between them. This means there is always a **frontier** of tickets which are ready to be grabbed.
 
@@ -24,7 +26,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 ## Steps
 
-1. Read the spec and tickets to understand the task graph. If the spec has no Acceptance Scenarios and doesn't say that it needs none, or the owner hasn't approved them (it isn't labelled `ready-for-agent`), ask the owner before any code is written.
+1. Read the spec and tickets to understand the task graph. A spec that says it is one piece is a graph of one: treat the spec as its only ticket in the steps below, with all its scenarios. If a spec has no tickets and doesn't say that, stop and ask for `org-to-tickets` to be run. If the spec has no Acceptance Scenarios and doesn't say that it needs none, or the owner hasn't approved them (it isn't labelled `ready-for-agent`), ask the owner before any code is written.
 
 2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
 
@@ -60,7 +62,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
    A commit pushed after this hasn't been verified: put the PR back to draft (`gh pr ready --undo`) and verify it.
 
-13. Resolve each ticket the way the issue tracker closes work. A ticket that still needs the human stays open, with a short checklist of what is left for them. So does one that names a scenario that didn't pass.
+13. Resolve each ticket the way the issue tracker closes work. A spec built as one piece has none, and the spec's issue is left for the owner. A ticket that still needs the human stays open, with a short checklist of what is left for them. So does one that names a scenario that didn't pass.
 
 14. Clean up all subagent worktrees, the verifiers' too.
 
