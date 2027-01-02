@@ -180,7 +180,7 @@ describe("the check of the scenario files", () => {
   });
 
   it.each<[string, object, string]>([
-    ["names a starting point there isn't", { "starting point": "off-road" }, `there's no starting point called "off-road". There are: off-season, race-build`],
+    ["names a starting point there isn't", { "starting point": "off-road" }, `there's no starting point called "off-road". There are: nobody-yet, off-season, race-build, race-build-without-a-timezone`],
     [
       "adds a call that a tool refuses",
       { "added to the record": [{ log_run: { date: "2028-01-11", distance: 4, shoe: "lost-pair" } }] },
@@ -192,10 +192,23 @@ describe("the check of the scenario files", () => {
     expect(await problemsWith(scenario(changes))).toEqual([expect.stringContaining(`scenarios/evening.yaml: ${problem}`)]);
   });
 
+  const nobody = { "starting-points/nobody.yaml": { about: "Nobody yet", record: [] } };
+  const nobodys = { "starting point": "nobody", "added to the record": [], expectations: [valid.expectations[0]] };
+
+  it("finds nothing wrong with a scenario that starts from an empty Athlete Record, if it says that there's no Home Timezone", async () => {
+    expect(await problemsWith({ ...scenario({ ...nobodys, "home timezone in the record": "none" }), ...nobody })).toEqual([]);
+  });
+
+  it("names a scenario whose Athlete Record has no Home Timezone, though it doesn't say so", async () => {
+    expect(await problemsWith({ ...scenario(nobodys), ...nobody })).toEqual([
+      expect.stringContaining("scenarios/evening.yaml: The starting Athlete Record doesn't say what day it is: There's no Runner Profile"),
+    ]);
+  });
+
   it("names a starting point that's wrong, though no scenario uses it", async () => {
     const files = {
       ...scenario({}),
-      "starting-points/empty.yaml": { about: "Nobody", record: [] },
+      "starting-points/empty.yaml": { about: "Nobody", record: null },
       "starting-points/lost.yaml": { about: "A runner with a lost Shoe", record: [{ add_shoe: { id: "blue" } }, { retire_shoe: { id: "green" } }] },
     };
     expect(await problemsWith(files)).toEqual([

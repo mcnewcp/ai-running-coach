@@ -190,12 +190,17 @@ async function besideTheRunner(
   return { ...finding(wrong ? "failed" : "passed", wrong, why), found };
 }
 
-/** Whether `call` is a call of `tool` with `args`, of which a path can be a pattern. */
+/** The arguments that can be a pattern. In any other, such as a query's SQL, a `*` is a `*`. */
+const PATTERNS = ["path", "timezone"];
+
+/** Whether `call` is a call of `tool` with `args`. One that's a pattern needs an argument to be like it: a call without it isn't. */
 function matches({ call }: ServerCall, { tool, args }: ToolCall): boolean {
   if (call.tool !== tool) return false;
-  const { path, ...others } = args;
-  if (!isPattern(path)) return differences(args, call.args).length === 0;
-  return isLike(String(call.args.path), path) && differences(others, call.args).length === 0;
+  return Object.entries(args).every(([name, wanted]) => {
+    const given = call.args[name];
+    if (PATTERNS.includes(name) && isPattern(wanted)) return typeof given === "string" && isLike(given, wanted);
+    return differences(wanted, given).length === 0;
+  });
 }
 
 /** The first call of any of `wanted`. */

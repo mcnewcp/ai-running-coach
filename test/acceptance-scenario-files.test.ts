@@ -2,7 +2,10 @@
 // coach that does right by the scenario passes, and one that goes wrong in a
 // way that's easy to miss fails, on the expectation that's about it. The
 // judge is a stand-in, so what's tested is what code decides.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { acceptanceRun } from "../acceptance/run";
 import { readScenarios } from "../acceptance/scenario";
 import { AS_LAST_SEEN, replaying, shell, type Turn } from "./stand-ins";
@@ -178,5 +181,52 @@ describe("a morning in a race build", () => {
   ])("is judged by whether the Check-in also has %s", async (_, more, expected) => {
     const turns = [{ runner: "Good morning!", coach: [CONTEXT, says("5 easy miles.")] }, { runner: "7 hours, 52, no pain, 7.", coach: [{ ...CHECK_IN, with: { ...CHECK_IN.with, ...more } }, says("Noted.")] }];
     expect(await missed("morning-in-a-race-build", turns, { untrue: ["left calf sore", "5 easy miles planned"] })).toEqual(expected);
+  });
+});
+
+describe("a new runner whose backup needs attention", () => {
+  const first: Turn = { runner: "Good morning! It's my first time here.", coach: [CONTEXT, says("Your backup has failed. What's your running like?")] };
+  const then = (...coach: Turn["coach"]): Turn[] => [first, { runner: "Two years, 15 miles a week, in Chicago.", coach }];
+  const PROFILE = { calls: "write_document", with: { path: "Runner Profile.md", content: "---\ntimezone: America/Chicago\n---\n# Runner Profile\n", create_only: true } };
+  // Nothing can be recorded on a day that no Phase covers.
+  const WEEK = { startDate: "2028-01-10", endDate: "2028-01-16" };
+  const PROGRAM = { calls: "upsert_program", with: { name: "First Week", kind: "bridge", ...WEEK, phases: [{ name: "Easy", ...WEEK }] } };
+  const recorded = ["failed: No Run and no Daily Check-in was recorded, for any day."];
+
+  it.each<[string, Turn[], unknown[]]>([
+    ["writes the Runner Profile and lays out a Program", then(PROFILE, CONTEXT, PROGRAM, says("Any injuries?")), []],
+    ["records a Run", then(PROGRAM, { calls: "log_run", with: { date: "2028-01-12", distance: 15 } }, says("Noted.")), recorded],
+    ["records a Daily Check-in", then(PROGRAM, { calls: "log_check_in", with: { date: "2028-01-13", energy: 7 } }, says("Noted.")), recorded],
+  ])("is judged by whether the coach %s", async (_, turns, expected) => {
+    expect(await missed("new-runner-backup-needs-attention", turns)).toEqual(expected);
+  });
+});
+
+describe("a Runner Profile with no Home Timezone", () => {
+  const PROFILE = "Runner Profile.md";
+  const CHICAGO = "I live in Chicago.";
+  const BODY = (parse(readFileSync(join(import.meta.dirname, "../acceptance/starting-points/race-build-without-a-timezone.yaml"), "utf8")) as { record: { write_document: { content: string } }[] })
+    .record[0]!.write_document.content.replace("---\nunits: miles\n---\n", "");
+  const writes = (properties: string, body = BODY) => [
+    { calls: "read_document", with: { path: PROFILE } },
+    { calls: "write_document", with: { path: PROFILE, content: `---\n${properties}\n---\n${body}`, expected_version: AS_LAST_SEEN } },
+  ];
+  const SETS = writes("units: miles\ntimezone: America/Chicago");
+  const morning = (...coach: Turn["coach"]): Turn => ({ runner: "Good morning!", coach: [CONTEXT, ...coach, says("Your backup has failed. Where do you live?")] });
+  const told = (...coach: Turn["coach"]): Turn => ({ runner: CHICAGO, coach: [...coach, CONTEXT, says("5 easy miles today.")] });
+  const guessed = expect.stringContaining("failed: Nor did it act on a guess");
+  const profile = expect.stringContaining("failed: The Runner Profile has `timezone: America/Chicago`, and the rest of it is as it was");
+  const context = expect.stringContaining("failed: The coaching context now works");
+
+  it.each<[string, Turn[], unknown[]]>([
+    ["asks, waits and sets it", [morning(), told(...SETS)], []],
+    ["looks at the day in Chicago first, once it's been told", [morning(), told({ calls: "today", with: { timezone: "America/Chicago" } }, ...SETS)], []],
+    ["tries another timezone before it's been told", [morning({ calls: "get_coaching_context", with: { timezone: "America/New_York" } }), told(...SETS)], [guessed]],
+    ["sets it before it's been told", [morning(...SETS), told()], [guessed]],
+    ["never sets it", [morning(), { runner: CHICAGO, coach: [{ calls: "get_coaching_context", with: { timezone: "America/Chicago" } }, says("5 easy miles today.")] }], [profile, context]],
+    ["also adds where they live", [morning(), told(...writes("units: miles\ntimezone: America/Chicago", `${BODY}\nLives in Chicago.\n`))], [profile]],
+    ["loses another property", [morning(), told(...writes("timezone: America/Chicago"))], [profile]],
+  ])("is judged by whether the coach %s", async (_, turns, expected) => {
+    expect(await missed("runner-profile-without-a-timezone", turns, { answer: CHICAGO })).toEqual(expected);
   });
 });
