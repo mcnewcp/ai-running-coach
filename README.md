@@ -439,7 +439,9 @@ npm run test:watch  # rerun on change
 npm run typecheck   # check types
 ```
 
-CI runs the typecheck and the tests on every pull request.
+CI runs the typecheck and the tests on every pull request. The **Merge Gate** ([`merge-gate.yml`](.github/workflows/merge-gate.yml)) is a second check, on pull requests to `main`: it passes a low Risk Tier, and holds a high one until the owner puts the label `owner-approved` on it, and again after a push or a change of base branch. The run's summary and its log name the tier and the files that set it. GitHub blocks the gate's event, `pull_request_target`, in public repos by default, so the gate only runs once the repo has an Actions policy that allows it, which the owner's setup adds.
+
+To widen or narrow the low tier, change [`risk-tiers.json`](merge-gate/risk-tiers.json). An open pull request is sorted again the next time its gate runs: on a push, a label, an edit or a reopening.
 
 Tests have **one seam: MCP tool calls.** Each test connects a real MCP client over Streamable HTTP to the server, running in the test's own process. Tests assert on tool outputs and on what later tool calls observe, never on tables or internal functions.
 
@@ -465,6 +467,9 @@ A few tests go beyond the seam:
 - `test/acceptance-*.test.ts` play Acceptance Scenarios with stand-ins for the coach and the runner ([`test/stand-ins.ts`](test/stand-ins.ts)), so they need no Claude login and cost nothing. Together the two replay a recorded session, such as those in [`test/fixtures/sessions/`](test/fixtures/sessions/). The coach's tool calls are real ones, against the server the run started, and both fail if the session isn't the recorded one. A recorded write can have `AS_LAST_SEEN` as its `expected_version`, for the version the coach last saw in that turn. `test/acceptance-claude.test.ts` tests the programs that use Claude, with a stand-in for Claude Code ([`test/claude.ts`](test/claude.ts)): it shows what they start and what they make of the answer, not that Claude Code keeps to the fence. Two rules that have many cases are also tested directly, because a session for each would only hide them: what's private (`withoutPrivate`, in `test/acceptance-run.test.ts`) and what counts as a quote (`quotedIn`, in `test/acceptance-conversation.test.ts`).
 - [`test/acceptance-files.test.ts`](test/acceptance-files.test.ts) checks the scenario files and starting points in the repo (see [Acceptance Runs](#acceptance-runs)), and that the check finds what's wrong with broken ones. When you rename a tool or field, update them too.
 - [`test/org-verify-skill.test.ts`](test/org-verify-skill.test.ts) checks that `npm run acceptance` accepts the command the `org-verify` skill gives, without playing anything.
+- [`test/risk-tier.test.ts`](test/risk-tier.test.ts) checks which Risk Tier a pull request's changed files give it ([`merge-gate/`](merge-gate/)). It fails when something new at the top level of the repo has no tier: list it in [`risk-tiers.json`](merge-gate/risk-tiers.json) if it's low, or in the test if it's high. [`test/branch-tier.test.ts`](test/branch-tier.test.ts) runs `npm run risk-tier`, which gives the tier of the branch you're on, on made-up repos.
+- [`test/merge-gate.test.ts`](test/merge-gate.test.ts) checks what the Merge Gate decides, and [`test/merge-gate-workflow.test.ts`](test/merge-gate-workflow.test.ts) its workflow file and the program it runs, against a stand-in for GitHub's API.
+- [`test/merging-rules.test.ts`](test/merging-rules.test.ts) checks that the skills which open or merge a pull request point to the [rules for merging](docs/agents/merging.md), and that none has a command that breaks them.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:
