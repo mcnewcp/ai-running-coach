@@ -97,5 +97,5 @@ What the product owner reads of the Acceptance Runs made on a commit, in place o
 _Avoid_: summary, digest, test report
 
 **Acceptance Report**:
-Everything about the Acceptance Runs made on a commit, for the agents that verify and fix the work: the scenarios that changed with their diffs, then each Acceptance Run's conversation, tool calls, changes to the Athlete Record, and the evidence for each expectation. It goes on the pull request.
+Everything about the Acceptance Runs made on a commit, for the agents that verify and fix the work: the scenarios that changed with their diffs, then each Acceptance Run's conversation, tool calls, changes to the Athlete Record, and the evidence for each expectation. It stays on the machine that played it, and the pull request gets only the verdicts.
 _Avoid_: Walkthrough (that's the owner's), transcript, log (a Log is part of the Athlete Record)

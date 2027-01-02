@@ -91,8 +91,10 @@ if (options === "help") {
         process.off("exit", breakOff);
         finish(run);
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, report(kept.all(), branch));
-        writeFileSync(short, walkthrough(kept.all(), branch));
+        const all = kept.all();
+        // Also with the runs themselves, where they outlast this checkout if it's a worktree that gets removed.
+        for (const at of [file, join(kept.folder, basename(REPORT))]) writeFileSync(at, report(all, branch));
+        for (const at of [short, join(kept.folder, WALKTHROUGH)]) writeFileSync(at, walkthrough(all, branch));
       };
     };
 
@@ -102,7 +104,7 @@ if (options === "help") {
       runs.push(run!);
       keep(run!);
     }
-    console.log(`${summary(runs)}\n\nThe Acceptance Report is in ${file}\nThe Walkthrough is in ${short}`);
+    console.log(`${summary(runs)}\n\nThe Acceptance Report is in ${file}\nThe Walkthrough is in ${short}\nBoth are kept in ${kept.folder} too`);
     process.exitCode = runs.every(({ verdict }) => verdict === "passed") ? 0 : 1;
   } catch (error) {
     brokenOffBy ??= error as Error;

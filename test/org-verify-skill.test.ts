@@ -39,10 +39,12 @@ describe("the org-verify skill", () => {
     }
   });
 
-  it("looks for the Acceptance Report and the Walkthrough where the command writes them", () => {
+  it("looks for the Acceptance Report where the command writes it, and for the Walkthrough only beside it", () => {
     const { stdout } = help([]);
     const [report] = /\.scratch\/\S+\.md/.exec(stdout)!;
     const [, walkthrough] = /written beside it, as (\S+\.md)/.exec(stdout)!;
-    expect(new Set(skill.match(/\.scratch\/[^\s`]+\.md/g))).toEqual(new Set([report, join(dirname(report), walkthrough!)]));
+    const named = new Set(skill.match(/\.scratch\/[^\s`]+\.md/g));
+    expect(named).toContain(report);
+    expect([...named].filter((path) => path !== report)).toEqual([...named].filter((path) => path === join(dirname(report), walkthrough!)));
   });
 });

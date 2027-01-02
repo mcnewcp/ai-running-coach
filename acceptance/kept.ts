@@ -27,6 +27,8 @@ export type KeptRun = Pick<ScenarioRun, "verdict"> & {
 export type KeptRuns = {
   /** The commit that's checked out, or null if there's none. */
   commit: string | null;
+  /** Where they're kept, and the Acceptance Report and the Walkthrough with them: outside any worktree, so that they outlast the one they were played in. */
+  folder: string;
   /** Keeps an Acceptance Run that has just begun, as one that never ended until the function this returns is given what came of it. */
   begin(run: ScenarioRun): (run: ScenarioRun) => void;
   /** Every Acceptance Run made on the commit, in the order they were begun. */
@@ -48,6 +50,7 @@ export function keptRuns(checkout: string): KeptRuns {
 
   return {
     commit,
+    folder,
     begin(begun) {
       mkdirSync(folder, { recursive: true });
       const file = join(folder, `${new Date().toISOString().replaceAll(":", "-")}-${randomUUID()}.json`);

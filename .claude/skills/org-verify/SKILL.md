@@ -50,7 +50,7 @@ The rest of this section and the next are for the verifier. You go by the scenar
 
 5. **Report** to your caller:
 
-   - the commit, and the absolute paths of the Acceptance Report and of the Walkthrough, which is `.scratch/acceptance/walkthrough.md`;
+   - the commit, and the absolute path of the folder where the command kept the Acceptance Report and the Walkthrough, which it prints when it ends;
    - a line per scenario with its verdict;
    - for each that didn't pass, the expectation with what was expected and found, quoted from the Acceptance Report, or the message it broke off with. Don't suggest a cause or a fix;
    - what was spent: the cost and duration of the Acceptance Runs you made, from the table, with its "at least" where it has one.
@@ -59,22 +59,21 @@ The rest of this section and the next are for the verifier. You go by the scenar
 
 This is for the caller, or a subagent of the caller's. The verifier doesn't post.
 
-The pull request is where the agents work, and the owner doesn't read it. The owner reads the spec's issue, where they approved the scenarios. So the Acceptance Report goes on the pull request and the Walkthrough on the spec's issue, and neither goes in the other's place.
+The pull request is where the agents work, and the owner doesn't read it. The owner reads the spec's issue, where they approved the scenarios. So the verdicts go on the pull request and the Walkthrough on the spec's issue, and neither goes in the other's place.
 
-The repo is public. Everything in both documents should be synthetic, and the command has taken out email addresses, paths outside the repo, ids, the username and the machine's name. **Read all of what you post first.** If there's still anything about a real person or the machine, don't post it: tell the owner.
+**The Acceptance Report is posted nowhere.** It's long, and every agent that reads a pull request's comments would pay for it. It stays on the machine that played it, and whoever needs it is handed its path. The command keeps a copy of both documents with the Acceptance Runs, in `acceptance-runs/<commit>/` of the repo's git folder, which is still there when the verifier's worktree is removed.
 
-### The Acceptance Report, on the pull request
+The repo is public. Everything in the Walkthrough should be synthetic, and the command has taken out email addresses, paths outside the repo, ids, the username and the machine's name. **Read all of what you post first.** If there's still anything about a real person or the machine, don't post it: tell the owner.
 
-Post it after every verification, passed or not.
+### The verdicts, on the pull request
 
-1. **Post it as it is**: `gh pr comment <n> --body-file <report>`. Don't shorten it or sum it up.
-2. **If it's over GitHub's 65,536 characters for one comment** (`wc -m`), post it as several, in order, each starting with "Acceptance Report of `<commit>`, part 1 of 3" and so on. The changed scenarios with their diffs and the "Every Acceptance Run" table come first, and all of them have to be there. Break before a `##` heading. If one section is too long by itself, break before a `###` or `####` heading in it, or else between two messages or lines, closing and reopening a code block, and say at the break that it goes on in the next part. Nothing is left out. Check that the parts are all there.
+Post one comment after every verification, passed or not: `gh pr comment <n> --body-file <file>`. It starts with the line "Verified `<commit>`. The Acceptance Report is on the machine that played it, in `acceptance-runs/<commit>/report.md` of the repo's git folder." Under that is the Walkthrough as the command wrote it, with nothing added: each scenario's verdict, and what was expected and found where one didn't pass.
 
 ### The Walkthrough, on the spec's issue
 
 Post it when the owner is to read it: once every scenario passed, or when a failure is brought to them. While a failure is still being fixed, nothing goes on the spec's issue.
 
-A fresh subagent writes it, so that nobody's account of the work is in it. Give it the spec's issue number, the pull request's number, the two files, the verifier's verdict on each scenario with the reason for any that isn't passed, and this section, and nothing about how the work was done. It reads the spec's body, not its comments, and the Acceptance Report.
+A fresh subagent writes it, so that nobody's account of the work is in it. Give it the spec's issue number, the pull request's number, the paths of the two files, the verifier's verdict on each scenario with the reason for any that isn't passed, and this section, and nothing about how the work was done. It reads the spec's body, not its comments, and the Acceptance Report.
 
 1. **Start from the Walkthrough as the command wrote it**, in a copy outside the tracked files: the command writes the file anew each time it plays. Change nothing in it. Its verdicts are the command's.
 2. **If the verifier's verdict on a scenario isn't the Walkthrough's**, say so in a line under the first one. That's a scenario of the spec that has no file, a file that expects less than the spec, or an Acceptance Run that was broken off and counts as failed.
@@ -85,7 +84,7 @@ A fresh subagent writes it, so that nobody's account of the work is in it. Give 
    If the work changes nothing for the runner, say that in one line, and give the examples for whoever does notice a change, such as the owner.
 4. **Add "## Worth a look" after it, only if there's something**: up to three things the coach did in the conversations that no expectation covers and that the owner might want otherwise, a line each. Don't suggest a cause or a fix.
 5. **Keep what you add under 250 words**, with no diffs, tool calls, JSON or code. The owner wants the result, and the Acceptance Report has the rest.
-6. **End with one line of links**: the pull request, and the comment where the Acceptance Report starts.
+6. **End with a link to the pull request.**
 7. **Post it**: `gh issue comment <spec> --body-file <file>`. If the issue has a Walkthrough of an earlier commit, replace that one and don't add another (`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<file>`), so that there's only ever one to read.
 
 With no spec's issue, as when the user asked for a branch to be verified, post nothing: give the user the Walkthrough in your reply, and the path of the Acceptance Report.
