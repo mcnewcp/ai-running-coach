@@ -99,3 +99,9 @@ _Avoid_: summary, digest, test report
 **Acceptance Report**:
 Everything about the Acceptance Runs made on a commit, for the agents that verify and fix the work: the scenarios that changed with their diffs, then each Acceptance Run's conversation, tool calls, changes to the Athlete Record, and the evidence for each expectation. It goes on the pull request.
 _Avoid_: Walkthrough (that's the owner's), transcript, log (a Log is part of the Athlete Record)
+
+### Merging work
+
+**Risk Tier**:
+Whether a pull request is low or high risk, which is that of the riskiest file it changes. A low-tier pull request merges without the product owner, and a high-tier one is held until they release it.
+_Avoid_: risk level, severity, priority

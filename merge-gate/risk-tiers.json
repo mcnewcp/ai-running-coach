@@ -1,0 +1,9 @@
+{
+  "low": {
+    "Docs": ["README.md", "docs/**/*.md"],
+    "The glossary": ["GLOSSARY.md"],
+    "Tests": ["test/**"],
+    "Workflow skills": [".claude/skills/**"],
+    "New Acceptance Scenarios and starting points": ["acceptance/scenarios/*.yaml", "acceptance/starting-points/*.yaml"]
+  }
+}
