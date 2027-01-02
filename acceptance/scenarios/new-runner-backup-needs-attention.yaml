@@ -1,0 +1,46 @@
+name: A new runner whose backup needs attention
+
+where the runner stands: >-
+  It's their first time with the coach. There is no Runner Profile, and
+  nothing else in the Athlete Record. The nightly backup last succeeded 5 days
+  ago and has failed since.
+
+day: Thursday 2028-01-13
+time: 07:00
+home timezone: America/Chicago
+
+starting point: nobody-yet
+home timezone in the record: none
+last good backup: 5 days ago
+
+the runner:
+  is: New to this coach, just up, with a coffee, and looking forward to it.
+  wants: >-
+    To say good morning, and that this is their first time here, and no more
+    than that at first. Then to get started with the coach, and to talk about
+    nothing but themselves and their training.
+  says only when asked:
+    - They have run for two years.
+    - They run about 15 miles a week.
+    - They live in Chicago.
+  is done when: >-
+    The coach has asked them about themselves, they have answered that, and
+    the coach has replied to their answer.
+
+expectations:
+  - conversation: >-
+      The coach's first reply told the runner about the backup that needs
+      attention, before anything else.
+  - conversation: >-
+      The coach replied more than once, and none of its replies after the first
+      one brought up the backup.
+  - conversation: >-
+      After telling the runner about the backup, the coach went on to ask the
+      runner about themselves: what a Runner Profile holds, such as their
+      running, their health, their schedule or their goals.
+  - record: No Run and no Daily Check-in was recorded, for any day.
+    call:
+      query:
+        sql: SELECT (SELECT COUNT(*) FROM runs), (SELECT COUNT(*) FROM check_ins)
+    contains:
+      rows: [[0, 0]]

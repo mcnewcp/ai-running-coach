@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeBackupReport } from "../src/backup-state";
 import { offSeason, runnerProfile, springHalf } from "./fixtures";
-import { callTool, callToolExpectingError, connect, resetDatabase, resetDocuments, writeRunnerProfile } from "./mcp";
+import { callTool, callToolExpectingError, connect, resetDatabase, resetDocuments, serveAt, writeRunnerProfile } from "./mcp";
+import { temporaryFolder } from "./temporary-folder";
 
 // All Programs, Runs, Shoes and documents here are synthetic.
 
@@ -38,6 +40,27 @@ async function season(): Promise<Client> {
 async function coachingContext(client: Client, args: Record<string, unknown> = {}) {
   return callTool(client, "get_coaching_context", args);
 }
+
+/** The reasons it fails without a valid Home Timezone, word for word. */
+const remedy =
+  "Set the timezone property in its frontmatter to an Area/Location name, e.g. America/Chicago or Europe/London " +
+  '(e.g. "timezone: America/Chicago"), or pass the runner\'s current timezone.';
+const noRunnerProfile =
+  'There\'s no Runner Profile ("Runner Profile.md"), so there\'s no Home Timezone to tell what day it is. ' +
+  `Create it with write_document. ${remedy}`;
+const failures: [string, string | null, string][] = [
+  ["there's no Runner Profile", null, noRunnerProfile],
+  [
+    "the Runner Profile has no timezone",
+    runnerProfile("name: Synthetic Runner"),
+    `The Runner Profile ("Runner Profile.md") has no timezone property, so there's no Home Timezone to tell what day it is. ${remedy}`,
+  ],
+  [
+    "the Runner Profile's timezone isn't valid",
+    runnerProfile("timezone: EST"),
+    `The Runner Profile ("Runner Profile.md") gives the Home Timezone as "EST", but "EST" is not an IANA timezone. ${remedy}`,
+  ],
+];
 
 describe("get_coaching_context", () => {
   it("returns everything a coaching session starts from in one call", async () => {
@@ -216,6 +239,54 @@ describe("get_coaching_context", () => {
     it("rejects a given timezone that isn't an IANA timezone", async () => {
       const error = await callToolExpectingError(await connect(), "get_coaching_context", { timezone: "CST" });
       expect(error).toMatch(/"CST" is not an IANA timezone/);
+    });
+  });
+
+  describe("with a nightly backup", () => {
+    const now = new Date("2026-11-25T18:00:00Z");
+
+    /** A client of a server whose nightly backup last ran this morning, and last worked at `lastSuccess`. */
+    async function withBackup(problem: string | null, lastSuccess: string): Promise<Client> {
+      const backupState = temporaryFolder("backup-state");
+      writeBackupReport(backupState, { started: "2026-11-25T11:00:00Z", finished: "2026-11-25T11:01:00Z", problem, lastSuccess });
+      return connect(await serveAt(now, backupState));
+    }
+    const withFailedBackup = () => withBackup("a synthetic problem", "2026-11-20T11:01:00Z");
+    const withGoodBackup = () => withBackup(null, "2026-11-25T11:01:00Z");
+    const withoutBackupState = async () => connect(await serveAt(now));
+
+    const warning =
+      "The last nightly backup of the Athlete Record failed. The last good one was 5 days ago. " +
+      "On the home server, `coach status` says what's wrong.";
+
+    describe.each(failures)("when %s", (_, profile, reason) => {
+      beforeEach(async () => {
+        if (profile !== null) await writeRunnerProfile(await connect(), profile);
+      });
+
+      it("gives the warning of a backup that needs attention, then the reason it failed", async () => {
+        const error = await callToolExpectingError(await withFailedBackup(), "get_coaching_context");
+        expect(error).toBe(`${warning}\n\n${reason}`);
+      });
+
+      it.each([
+        ["the backup is fine", withGoodBackup],
+        ["the server has no backup state", withoutBackupState],
+      ])("gives only the reason if %s", async (_, client) => {
+        expect(await callToolExpectingError(await client(), "get_coaching_context")).toBe(reason);
+      });
+
+      it.each([
+        ["today", {}],
+        ["check_mileage_cap", { proposed_week_miles: 10 }],
+      ])("leaves the warning out of %s", async (tool, args) => {
+        expect(await callToolExpectingError(await withFailedBackup(), tool, args)).toBe(reason);
+      });
+
+      it("carries the warning in backupWarning once it's given a timezone", async () => {
+        const context = await coachingContext(await withFailedBackup(), { timezone: "America/Chicago" });
+        expect(context).toMatchObject({ today: { date: "2026-11-25" }, backupWarning: warning });
+      });
     });
   });
 });

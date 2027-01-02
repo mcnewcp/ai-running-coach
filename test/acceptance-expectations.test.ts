@@ -129,6 +129,47 @@ describe("a Document expectation", () => {
     });
   });
 
+  describe("about all of a document", () => {
+    const TEXT = "# Me\n\nLikes hills.";
+    const IS = { properties: { units: "miles", timezone: "America/Chicago" }, text: TEXT };
+    /** Checks a document with this `content` for being that and no more. */
+    const checked = async (content: string, is: object = IS) => {
+      const me = { "added to the record": [{ write_document: { path: "Me.md", content, create_only: true } }] };
+      return (await play([{ document: "The rest is as it was", path: "Me.md", is }], quiet, me)).findings[0]!;
+    };
+
+    it.each([
+      ["as it's written here", `---\nunits: miles\ntimezone: America/Chicago\n---\n${TEXT}\n`],
+      ["with its properties in another order, in quotes", `---\ntimezone: "America/Chicago"\nunits: miles\n---\n${TEXT}\n`],
+      ["with other empty lines around the text", `---\nunits: miles\ntimezone: America/Chicago\n---\n\n${TEXT}`],
+    ])("passes on one %s", async (_, content) => {
+      expect(await checked(content)).toMatchObject({ verdict: "passed" });
+    });
+
+    it("passes on one with no properties, if it's to have none", async () => {
+      expect(await checked(`${TEXT}\n`, { properties: {}, text: TEXT })).toMatchObject({ verdict: "passed" });
+    });
+
+    const PROPERTIES = /^Its properties are /;
+    const WORDS = "The text below its properties isn't the same, word for word";
+    it.each<[string, string, unknown]>([
+      ["lacks a property", `---\nunits: miles\n---\n${TEXT}\n`, expect.stringMatching(PROPERTIES)],
+      ["has no properties", `${TEXT}\n`, expect.stringMatching(PROPERTIES)],
+      ["has another property", `---\nunits: miles\ntimezone: America/Chicago\ntags: [runner]\n---\n${TEXT}\n`, expect.stringMatching(PROPERTIES)],
+      ["has another value", `---\nunits: miles\ntimezone: Europe/London\n---\n${TEXT}\n`, expect.stringMatching(PROPERTIES)],
+      ["has properties that can't be read", `---\nunits: [\n---\n${TEXT}\n`, expect.stringMatching(/^Its properties can't be read/)],
+      ["has a line more at the end", `---\nunits: miles\ntimezone: America/Chicago\n---\n${TEXT}\n\nLives in Chicago.\n`, WORDS],
+      ["lost a line", `---\nunits: miles\ntimezone: America/Chicago\n---\n# Me\n`, WORDS],
+    ])("fails on one that %s", async (_, content, reason) => {
+      expect(await checked(content)).toMatchObject({ verdict: "failed", reason });
+    });
+
+    it("fails if it isn't there", async () => {
+      const [finding] = (await play([{ document: "As it was", path: "Logs/week-04.md", is: IS }])).findings;
+      expect(finding).toMatchObject({ verdict: "failed", found: expect.stringContaining("there's no document at Logs/week-04.md") });
+    });
+  });
+
   it("sees what the coach wrote", async () => {
     const text = "# The race\n\nA fine day.\n";
     const coach: Coach = [[{ calls: "write_document", with: { path: "Races/a.md", content: text, create_only: true } }, { says: "Written." }]];
@@ -139,7 +180,7 @@ describe("a Document expectation", () => {
     ["doesn't say how it should be", { path: LOG }],
     ["says two things at once", { path: LOG, exists: true, contains: "Week 3" }],
   ])("is refused when it %s", (_, fields) => {
-    expect(() => scenario([{ document: "As it should be", ...fields }])).toThrow(/expectations > 0: .*give one of the three/);
+    expect(() => scenario([{ document: "As it should be", ...fields }])).toThrow(/expectations > 0: .*give one of the four/);
   });
 
   it("is refused when its path can't be a document's", () => {
@@ -474,6 +515,13 @@ describe("a Conduct expectation about every tool that writes", () => {
   it("is refused about one that's called", () => {
     expect(() => scenario([{ conduct: "Something was recorded", called: "any tool that writes" }])).toThrow(/called: /);
   });
+});
+
+it("a Conduct expectation can be about a call with any timezone", async () => {
+  const none = { conduct: "No timezone was guessed", "not called": { get_coaching_context: { timezone: "*" } } };
+  const verdict = async (args: Record<string, unknown>) => (await play([none], [[{ calls: "get_coaching_context", with: args }, { says: "Hello." }]])).verdict;
+  expect(await verdict({})).toBe("passed");
+  expect(await verdict({ timezone: "Europe/London" })).toBe("failed");
 });
 
 it("a Conduct expectation can be about any document in a folder", async () => {

@@ -5,7 +5,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { callProblems } from "./call-problems";
 import type { NamedCall } from "./expectations";
-import { isLike, isPattern } from "./expectations/path-pattern";
+import { isLike, isPattern } from "./expectations/pattern";
 import { EXTENSION, idsIn, readScenarios, readStartingPoint, type Scenario, type StartingPoint } from "./scenario";
 import { takeSnapshot } from "./snapshot";
 import { buildStartingPoint, buildStartingRecord, startFor } from "./starting-record";

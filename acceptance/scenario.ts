@@ -30,6 +30,8 @@ export type Scenario = {
   /** Where the runner stands, in words. */
   standing: string;
   moment: Moment;
+  /** Whether the starting Athlete Record has a Home Timezone, as it has to unless the scenario says that there's none. */
+  hasHomeTimezone: boolean;
   startingPoint: StartingPoint;
   /** What the scenario adds to the starting point's Athlete Record. */
   added: ToolCall[];
@@ -49,6 +51,7 @@ const scenarioSchema = z.strictObject({
   day: text,
   time: text,
   "home timezone": text,
+  "home timezone in the record": z.literal("none").optional(),
   "starting point": text,
   "added to the record": z.array(toolCallSchema).default([]),
   "last good backup": lastGoodBackupSchema.nullable().default(null),
@@ -63,7 +66,7 @@ const scenarioSchema = z.strictObject({
   expectations: z.array(expectationSchema).min(1),
 });
 
-const startingPointSchema = z.strictObject({ about: text, record: z.array(toolCallSchema).min(1) });
+const startingPointSchema = z.strictObject({ about: text, record: z.array(toolCallSchema) });
 
 /** What scenarios' and starting points' files end in. No other file is read. */
 export const EXTENSION = ".yaml";
@@ -89,6 +92,7 @@ function readScenario(id: string, folder: string): Scenario {
       name: file.name,
       standing: file["where the runner stands"],
       moment: readMoment(file.day, file.time, file["home timezone"]),
+      hasHomeTimezone: file["home timezone in the record"] !== "none",
       startingPoint: readStartingPoint(file["starting point"], folder),
       added: file["added to the record"],
       lastGoodBackup: file["last good backup"],

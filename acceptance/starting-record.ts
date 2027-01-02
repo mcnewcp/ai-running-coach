@@ -14,13 +14,18 @@ export function startFor({ moment, lastGoodBackup }: Scenario, where: Pick<Throw
 /**
  * Builds the Athlete Record a scenario starts from, through the tools: the
  * starting point, then what the scenario adds. Fails if a call does, or if
- * the record then has the runner in another timezone than the scenario says.
+ * the record then has the runner in another timezone than the scenario says,
+ * or in one at all if the scenario says that there's none.
  */
-export async function buildStartingRecord({ startingPoint, added, moment }: Scenario, tools: Tools): Promise<void> {
+export async function buildStartingRecord({ startingPoint, added, moment, hasHomeTimezone }: Scenario, tools: Tools): Promise<void> {
   await buildStartingPoint(startingPoint, tools);
   await build("Added to the record", added, tools);
 
   const { failed, output } = await tools.call({ tool: "today", args: {} });
+  if (!hasHomeTimezone) {
+    if (failed) return;
+    throw new Error(`The scenario says that the Athlete Record has no Home Timezone, but by the Athlete Record it's ${inWords(output as LocalDay)}.`);
+  }
   if (failed) throw new Error(`The starting Athlete Record doesn't say what day it is: ${output}`);
   const today = output as LocalDay;
   if (today.date !== moment.date || today.timezone !== moment.timezone) {
