@@ -439,7 +439,7 @@ npm run test:watch  # rerun on change
 npm run typecheck   # check types
 ```
 
-CI runs the typecheck and the tests on every pull request. The **Merge Gate** ([`merge-gate.yml`](.github/workflows/merge-gate.yml)) is a second check, on pull requests to `main`: it passes a low Risk Tier, and holds a high one until the owner puts the label `owner-approved` on it. The run's summary and its log name the tier and the files that set it. GitHub blocks the gate's event, `pull_request_target`, in public repos by default, so the gate only runs once the repo has an Actions policy that allows it, which the owner's setup adds.
+CI runs the typecheck and the tests on every pull request. The **Merge Gate** ([`merge-gate.yml`](.github/workflows/merge-gate.yml)) is a second check, on pull requests to `main`: it passes a low Risk Tier, and holds a high one until the owner puts the label `owner-approved` on it, and again after a push or a change of base branch. The run's summary and its log name the tier and the files that set it. GitHub blocks the gate's event, `pull_request_target`, in public repos by default, so the gate only runs once the repo has an Actions policy that allows it, which the owner's setup adds.
 
 To widen or narrow the low tier, change [`risk-tiers.json`](merge-gate/risk-tiers.json). An open pull request is sorted again the next time its gate runs: on a push, a label, an edit or a reopening.
 

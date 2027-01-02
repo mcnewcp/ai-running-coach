@@ -107,5 +107,5 @@ Whether a pull request is low or high risk, which is that of the riskiest file i
 _Avoid_: risk level, severity, priority
 
 **Merge Gate**:
-The check on every pull request to `main` that works out its Risk Tier. It passes a low-tier one, and holds a high-tier one until the product owner releases it, and again after a new commit.
+The check on every pull request to `main` that works out its **Risk Tier**. It passes a low-tier one, and holds a high-tier one until the product owner releases it, and again after a new commit or a change of base branch.
 _Avoid_: approval check, blocker
