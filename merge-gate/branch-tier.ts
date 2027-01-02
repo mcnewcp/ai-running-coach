@@ -1,7 +1,7 @@
 // `npm run risk-tier`: the Risk Tier that a pull request from this branch would
 // have, and the files that set it. It goes by the commits since the branch left
 // `origin/main` and by the tiers file there, as the Merge Gate does. It changes
-// nothing and decides nothing: on a pull request, the gate has the last word.
+// nothing and holds nothing: on a pull request, the gate does that.
 import { execFileSync } from "node:child_process";
 import { type ChangedFile, lineFor, type LowTier, lowTierIn, riskTier, TIERS_FILE } from "./risk-tier.ts";
 

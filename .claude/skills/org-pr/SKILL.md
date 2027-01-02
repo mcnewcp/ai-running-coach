@@ -171,4 +171,4 @@ The blast radius is the potential impact or scope of the changes introduced by t
 
 ## Once it's open
 
-If you opened the PR, and not as a draft, see it through its checks: turn on auto-merge if the merge gate says that its Risk Tier is low, and leave it off if it's high. `docs/agents/merging.md` says how, and what only the owner does.
+If you opened the PR, and not as a draft, see it through its checks: find its Risk Tier as `docs/agents/merging.md` says, turn on auto-merge if it's low, and leave it off if it's high. That doc also says what to tell the owner, and what only they do.

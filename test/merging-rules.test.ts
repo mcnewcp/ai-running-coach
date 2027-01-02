@@ -23,7 +23,7 @@ describe("the agents' docs and skills", () => {
     for (const path of [...merging, ".claude/skills/org-pr/SKILL.md"]) expect(read(path), path).toContain(RULES);
   });
 
-  it("never have a command that releases a pull request or goes round the merge gate", () => {
+  it("never have a command that releases a pull request or goes round the Merge Gate", () => {
     expect(thatSay(/label[ =]["']?owner-approved/)).toEqual([]);
     expect(thatSay(/gh pr merge[^`\n]* --admin/)).toEqual([]);
   });

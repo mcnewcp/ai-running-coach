@@ -51,7 +51,7 @@ describe("the high tier", () => {
     ["the dependencies' lock file", "package-lock.json"],
     ["CI", ".github/workflows/ci.yml"],
     ["the agents' settings", ".claude/settings.json"],
-    ["the merge gate", "merge-gate/risk-tier.ts"],
+    ["the Merge Gate", "merge-gate/risk-tier.ts"],
     ["the tests' configuration", "vitest.config.ts"],
     ["a path nobody listed", "somewhere/new.md"],
     ["a file in docs/ that isn't a doc", "docs/build.ts"],

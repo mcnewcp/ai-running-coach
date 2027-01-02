@@ -119,7 +119,7 @@ async function gate(event: { action: string } & Record<string, unknown>, state: 
 
 const LABEL = "/repos/robin/coach/issues/7/labels/owner-approved";
 
-describe("the merge gate", () => {
+describe("the Merge Gate", () => {
   it("passes a low-tier pull request, and says so in the run's summary and its log", async () => {
     const { passes, changes, summary, log } = await gate({ action: "opened" }, { files: [doc()] });
     expect(passes, log).toBe(true);
@@ -236,7 +236,7 @@ describe("the merge gate", () => {
   });
 });
 
-describe("the merge gate's workflow", () => {
+describe("the Merge Gate's workflow", () => {
   it("is the one on main, and runs for everything that can change the answer", () => {
     // Actions takes the workflow file from the default branch for this event alone.
     expect(workflow.on).toEqual({
