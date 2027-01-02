@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc",
     "import": "tsx scripts/import.ts",
-    "acceptance": "tsx acceptance/main.ts"
+    "acceptance": "tsx acceptance/main.ts",
+    "risk-tier": "node merge-gate/branch-tier.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
