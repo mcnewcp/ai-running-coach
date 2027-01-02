@@ -71,6 +71,11 @@ describe("npm run acceptance", () => {
     expect(output).toContain("✅ Passed: A Run reported with its Shoe");
     expect(output).toContain(`The Acceptance Report is in ${report}\nThe Walkthrough is in ${walkthrough}`);
     expect(readFileSync(walkthrough, "utf8")).toMatch(/^# Walkthrough\n\n\*\*0 of 1 Acceptance Scenario passed\*\* on commit /);
+    // Both are also with the runs themselves, which a removed worktree doesn't take with it.
+    const kept = join(checkout.folder, ".git/acceptance-runs", checkout.git("rev-parse", "HEAD"));
+    expect(output).toContain(`Both are kept in ${kept} too`);
+    expect(readFileSync(join(kept, "report.md"), "utf8")).toBe(readFileSync(report, "utf8"));
+    expect(readFileSync(join(kept, "walkthrough.md"), "utf8")).toBe(readFileSync(walkthrough, "utf8"));
     expect(code).toBe(0);
     expect(readFileSync(report, "utf8")).toContain("| A Run reported with its Shoe | ✅ Passed ⚠️ stand-ins for the coach and the runner |");
     expect(leftIn(temporary)).toEqual([]);
