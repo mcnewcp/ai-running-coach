@@ -20,6 +20,6 @@ These are rules and not a lock. You work with the owner's own access to GitHub, 
 ## Turning on auto-merge
 
 1. Wait until the pull request is out of draft and its checks are done: `gh pr checks <n> --watch`. Don't do the next steps sooner: where GitHub doesn't require a check, `--auto` merges without waiting for it.
-2. Read the tier in the gate's summary. That the gate passed isn't enough, because it also passes on a high tier that the owner has released.
+2. Find the tier: `gh pr view <n> --json labels,statusCheckRollup`. It's low if the gate passed and the label `owner-approved` isn't there. With the label, the gate passes on a high tier too, so go by its summary.
 3. If it's low and every check passed: `gh pr merge <n> --auto --squash --match-head-commit <the commit that was checked>`. It can merge at once.
 4. See what came of it: `gh pr view <n> --json state,autoMergeRequest`. If it hasn't merged and a later push makes it high, turn auto-merge off again (`gh pr merge <n> --disable-auto`).

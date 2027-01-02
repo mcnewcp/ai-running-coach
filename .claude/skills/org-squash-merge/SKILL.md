@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 The squash commit is the only trace of this PR left on its base branch. Future agents read it through `git log` and `git blame` to learn why the code is the way it is, so write it as **lasting context**: dense, no padding.
 
-1. Gather the sources: `gh pr view <n> --json title,body,comments,commits,baseRefName,headRefOid,isDraft,mergeable,statusCheckRollup`, and the issue or spec the PR closes (via `docs/agents/issue-tracker.md`). If the PR is a draft, has conflicts, or has failing or pending checks, tell the user before going on. Find its Risk Tier in the merge gate's summary, as `docs/agents/merging.md` says. The completion criterion is that you can say in one sentence what changed for the system as a whole, and why.
+1. Gather the sources: `gh pr view <n> --json title,body,comments,commits,baseRefName,headRefOid,isDraft,mergeable,statusCheckRollup`, and the issue or spec the PR closes (via `docs/agents/issue-tracker.md`). If the PR is a draft, has conflicts, or has failing or pending checks, tell the user before going on. Find its Risk Tier as `docs/agents/merging.md` says. The completion criterion is that you can say in one sentence what changed for the system as a whole, and why.
 2. Write the subject: `type(scope): summary (#<n>)` in the imperative, at most 72 characters before the PR number. The scope is optional. Choose the type that fits the PR's net effect, not its last commit, and add `!` for a breaking change.
 3. Write the body as a few short lines, wrapped at 72 characters:
    - **Why**: the problem or goal, in `GLOSSARY.md` terms.
