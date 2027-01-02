@@ -1,0 +1,38 @@
+# Sorts every pull request to main into a Risk Tier, and holds a high-tier one
+# until it carries the label `owner-approved`. See merge-gate/.
+name: Merge gate
+
+on:
+  # For this event GitHub takes the workflow, and what it checks out, from main,
+  # so a pull request can't change how it's sorted. Never check out or run
+  # anything of the pull request's here: this job can write to pull requests.
+  # GitHub blocks the event in public repos, unless one of the repo's Actions
+  # policies allows it (Settings > Actions > Policies).
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions:
+  contents: read # the checkout
+  checks: read # whether the gate passed on this commit before
+  pull-requests: write # the files and the labels, and taking a label off
+
+concurrency:
+  group: merge-gate-${{ github.event.pull_request.number }}
+  queue: max # by default a waiting run is cancelled when another one comes
+
+jobs:
+  # The name of the check that main's rules require. Don't give the job an `if`:
+  # a skipped one counts as passed.
+  merge-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node merge-gate/main.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -105,3 +105,7 @@ _Avoid_: Walkthrough (that's the owner's), transcript, log (a Log is part of the
 **Risk Tier**:
 Whether a pull request is low or high risk, which is that of the riskiest file it changes. A low-tier pull request merges without the product owner, and a high-tier one is held until they release it.
 _Avoid_: risk level, severity, priority
+
+**Merge Gate**:
+The check on every pull request to `main` that works out its Risk Tier. It passes a low-tier one, and holds a high-tier one until the product owner releases it with the label `owner-approved`. A new commit holds it again.
+_Avoid_: approval check, blocker

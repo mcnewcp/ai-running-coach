@@ -439,7 +439,7 @@ npm run test:watch  # rerun on change
 npm run typecheck   # check types
 ```
 
-CI runs the typecheck and the tests on every pull request.
+CI runs the typecheck and the tests on every pull request. The **Merge Gate** ([`merge-gate.yml`](.github/workflows/merge-gate.yml)) is a second check, on pull requests to `main`: it passes a low Risk Tier, and holds a high one until the owner puts the label `owner-approved` on it. The run's summary and its log name the tier and the files that set it.
 
 Tests have **one seam: MCP tool calls.** Each test connects a real MCP client over Streamable HTTP to the server, running in the test's own process. Tests assert on tool outputs and on what later tool calls observe, never on tables or internal functions.
 
@@ -466,6 +466,7 @@ A few tests go beyond the seam:
 - [`test/acceptance-files.test.ts`](test/acceptance-files.test.ts) checks the scenario files and starting points in the repo (see [Acceptance Runs](#acceptance-runs)), and that the check finds what's wrong with broken ones. When you rename a tool or field, update them too.
 - [`test/org-verify-skill.test.ts`](test/org-verify-skill.test.ts) checks that `npm run acceptance` accepts the command the `org-verify` skill gives, without playing anything.
 - [`test/risk-tier.test.ts`](test/risk-tier.test.ts) checks which Risk Tier a pull request's changed files give it ([`merge-gate/`](merge-gate/)). It fails when something new at the top level of the repo has no tier: list it in [`risk-tiers.json`](merge-gate/risk-tiers.json) if it's low, or in the test if it's high.
+- [`test/merge-gate.test.ts`](test/merge-gate.test.ts) checks what the Merge Gate decides, and [`test/merge-gate-workflow.test.ts`](test/merge-gate-workflow.test.ts) its workflow file and the program it runs, against a stand-in for GitHub's API.
 - [`test/coaching-framework.test.ts`](test/coaching-framework.test.ts) checks the Coaching Framework against the tools: every tool, parameter, field and value it names in a code span must exist in the tool list, and its links must resolve. It reads the framework from disk, so when you rename a tool or field, update `CLAUDE.md` and `resources/` too.
 
 Two more things to know when writing tests:
