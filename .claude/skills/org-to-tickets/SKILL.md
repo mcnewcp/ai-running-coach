@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 Break a plan, spec, or conversation into a set of **tickets**: tracer-bullet vertical slices, each declaring the tickets that **block** it.
 
+Only agents read tickets. The owner reads the spec and never a ticket, so a ticket holds what its implementer needs and the spec doesn't already say: which slice it is, what gates it, and which scenarios it makes pass. The implementer reads the spec too, so a ticket points at the spec and doesn't repeat it.
+
 The issue tracker is described in `docs/agents/issue-tracker.md` and the triage label vocabulary in `docs/agents/triage-labels.md`.
 
 ## Process
@@ -41,39 +43,32 @@ Give each ticket the spec's **Acceptance Scenarios** it makes pass, by name, or 
 
 **Wide refactors are the exception to vertical slicing.** A **wide refactor** is one mechanical change (rename a column, retype a shared symbol) whose **blast radius** fans across the whole codebase, so a single edit breaks thousands of call sites at once and no vertical slice can land green. Don't force it into a tracer bullet; sequence it as **expand–contract**. First expand: add the new form beside the old so nothing breaks. Then migrate the call sites over in batches sized by blast radius (per package, per directory), each batch its own ticket blocked by the expand, keeping CI green batch to batch because the old form still exists. Finally contract: delete the old form once no caller remains, in a ticket blocked by every migrate batch. When even the batches can't stay green alone, keep the sequence but let them share an integration branch that all block a final integrate-and-verify ticket; green is promised only there.
 
-### 4. Quiz the user
+### 4. Check the breakdown yourself
 
-Present the proposed breakdown as a numbered list. For each ticket, show:
+The breakdown is your decision. Don't ask the owner about granularity or blocking edges. Before publishing, check that:
 
-- **Title**: short descriptive name
-- **Blocked by**: which other tickets (if any) must complete first
-- **What it delivers**: the end-to-end behaviour this ticket makes work
-- **Scenarios**: the Acceptance Scenarios it makes pass, or none
+- each ticket fits in a single fresh context window, and none is so small that it only makes sense with its neighbour;
+- each blocking edge is one that genuinely gates the ticket, so that as many tickets as possible can start at once;
+- every Implementation Decision and every Acceptance Scenario of the spec belongs to a ticket.
 
-Ask the user:
-
-- Does the granularity feel right? (too coarse / too fine)
-- Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?
-- Should any tickets be merged or split further?
-
-Iterate until the user approves the breakdown.
+**If that leaves one ticket, publish none.** Add the line "**One piece:** no tickets." to the end of the spec's Testing Decisions, which is the one change this skill makes to a spec, and stop. The spec is then built straight from the spec.
 
 ### 5. Publish the tickets to the configured tracker
 
-Publish the approved tickets. **How** depends on the tracker in `docs/agents/issue-tracker.md`; the tickets are the same either way, only the shape of the blocking edges changes:
+Publish the tickets. **How** depends on the tracker in `docs/agents/issue-tracker.md`; the tickets are the same either way, only the shape of the blocking edges changes:
 
 - **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's "Blocked by" lists the numbers/titles it depends on. Use the per-ticket file template below: one ticket per file, never a single combined file.
 - **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. If the source was an existing issue, make each ticket its sub-issue (tracker doc's operation). Apply the `ready-for-agent` triage label unless instructed otherwise; the tickets are agent-grabbable by construction. If the spec doesn't have the label yet, because the owner hasn't approved its scenarios, neither do its tickets.
 
 Work the **frontier**: any ticket whose blockers are all done. For a purely linear chain that means top to bottom.
 
-Do NOT close or modify any parent issue.
+Do NOT close or modify any parent issue, but for the line in step 4.
 
 <local-ticket-template>
 
 # <NN>: <Ticket title>
 
-**What to build:** the end-to-end behaviour this ticket makes work, from the user's perspective, not a layer-by-layer implementation list.
+**What to build:** as in the issue template below.
 
 **Blocked by:** the numbers/titles of the tickets that gate this one, or "None (can start immediately)".
 
@@ -81,29 +76,33 @@ Do NOT close or modify any parent issue.
 
 **Acceptance Scenarios:** the names of the spec's scenarios this ticket makes pass, or "None".
 
-- [ ] Acceptance criterion 1
-- [ ] Acceptance criterion 2
+**Done when:** as in the issue template below. Leave it out if there is nothing to add.
+
+**Needs the human:** as in the issue template below. Leave it out if there is nothing.
 
 </local-ticket-template>
 
 <issue-template>
 
-## Parent (optional)
+## Parent
 
-The parent issue's title followed by its reference on the tracker.
+The spec's reference on the tracker.
 
 ## What to build
 
-The end-to-end behaviour this ticket makes work, from the user's perspective, not layer-by-layer implementation.
+The slice, in a sentence or two: the end-to-end behaviour this ticket makes work. Then the names of the spec's Implementation Decisions it carries out. Don't restate them.
 
-## Acceptance criteria
+## Done when
 
-- [ ] Criterion 1
-- [ ] Criterion 2
+Only what the spec doesn't say: a check that belongs to this slice alone, or where the slice ends when a decision is split between tickets. Don't copy the spec's Testing Decisions here. Leave the section out if there is nothing to add.
 
 ## Acceptance Scenarios
 
 - The name of each of the spec's scenarios this ticket makes pass, or "None".
+
+## Needs the human
+
+What only the human can do for this ticket, such as a login on their machine. Leave the section out if there is nothing.
 
 ## Blocked by
 
